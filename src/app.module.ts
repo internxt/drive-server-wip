@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { SequelizeModule } from '@nestjs/sequelize';
 import { EventEmitterModule } from '@nestjs/event-emitter';
 import { LoggerModule } from 'nestjs-pino';
+import { stdSerializers } from 'pino-http';
 import { FileModule } from './modules/file/file.module';
 import { TrashModule } from './modules/trash/trash.module';
 import { FolderModule } from './modules/folder/folder.module';
@@ -46,6 +47,20 @@ import {
 const isCronjobInstance = process.env.EXECUTE_JOBS === 'true';
 const appName = isCronjobInstance ? 'drive-server-cronjob' : 'drive-server';
 
+const sensitiveErrorPaths = [
+  'parameters',
+  'original.parameters',
+  'parent.parameters',
+  'errors[*].instance',
+  'aggregateErrors[*].instance',
+  'config.headers.Authorization',
+  'config.headers.authorization',
+  'config.auth',
+  'request',
+  'response.config',
+  'response.request',
+];
+
 @Module({
   imports: [
     ClsModule.forRoot({
@@ -82,8 +97,16 @@ const appName = isCronjobInstance ? 'drive-server-cronjob' : 'drive-server';
             version: req.headers['internxt-version'],
           }),
           res: () => undefined,
+          error: (error) =>
+            error instanceof Error ? stdSerializers.err(error) : error,
         },
-        redact: ['req.headers.authorization'],
+        redact: [
+          'req.headers.authorization',
+          ...sensitiveErrorPaths.flatMap((path) => [
+            `err.${path}`,
+            `error.${path}`,
+          ]),
+        ],
         autoLogging: false,
       },
     }),

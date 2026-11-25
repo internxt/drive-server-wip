@@ -178,11 +178,22 @@ describe('Bridge Service', () => {
       );
     });
 
-    it('When user deactivation confirmation fails, it should throw', async () => {
+    it('When confirming the deactivation fails, then the error raised does not include the deactivation link', async () => {
+      const bridgeError = Object.assign(
+        new Error('Request failed with status code 500'),
+        { config: { url: `${testBridgeApiUrl}/deactivationStripe/${token}` } },
+      );
       jest.spyOn(configService, 'get').mockReturnValue(testBridgeApiUrl);
-      jest.spyOn(httpClient, 'get').mockRejectedValueOnce(new Error());
+      jest.spyOn(httpClient, 'get').mockRejectedValueOnce(bridgeError);
 
-      await expect(service.confirmDeactivation(token)).rejects.toThrow();
+      const error = await service
+        .confirmDeactivation(token)
+        .catch((error) => error);
+
+      expect(error).toEqual(
+        new Error('Bridge deactivation confirmation failed'),
+      );
+      expect(error).not.toHaveProperty('config');
     });
   });
   describe('network tokens', () => {

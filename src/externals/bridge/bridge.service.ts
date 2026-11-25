@@ -323,7 +323,7 @@ export class BridgeService {
         {
           category: 'BRIDGE_SERVICE/DEACTIVATION_EMAIL',
           userUuid: user.uuid,
-          error: error.message,
+          error,
           status: error.response?.status,
         },
         'There was an error while trying to send deactivation email',
@@ -351,10 +351,17 @@ export class BridgeService {
       return response.data.email;
     } catch (error) {
       Logger.error(
-        { error, token },
+        {
+          status: error.response?.status,
+          code: error.code,
+          data: error.response?.data,
+        },
         '[BRIDGE_SERVICE/DEACTIVATE_USER]: There was an error while trying to deactivate user',
       );
-      throw error;
+
+      throw new Error('Bridge deactivation confirmation failed', {
+        cause: error,
+      });
     }
   }
 }
