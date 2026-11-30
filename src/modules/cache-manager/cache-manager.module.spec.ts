@@ -24,7 +24,7 @@ describe('CacheManagerModule', () => {
     loggerErrorSpy.mockRestore();
   });
 
-  it('When error occur on redis client, then it should log it', async () => {
+  it('When the cache connection fails, then the error is logged without the connection details', async () => {
     await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({
@@ -32,7 +32,7 @@ describe('CacheManagerModule', () => {
           load: [
             () => ({
               cache: {
-                redisConnectionString: 'redis://localhost:6379',
+                redisConnectionString: 'redis://:cache-password@localhost:6379',
               },
             }),
           ],
@@ -43,11 +43,13 @@ describe('CacheManagerModule', () => {
       .overrideProvider('CACHE_MANAGER')
       .useValue({})
       .compile();
+    const error = new Error('Connection refused');
 
-    mockRedisClient.emit('error', new Error('Test Redis error'));
+    mockRedisClient.emit('error', error);
 
     expect(loggerErrorSpy).toHaveBeenCalledWith(
-      expect.stringContaining('Error on redis client'),
+      { err: error },
+      'Error on redis client',
     );
   });
 });
