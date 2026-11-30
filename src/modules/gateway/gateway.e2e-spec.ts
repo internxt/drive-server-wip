@@ -220,13 +220,13 @@ describe('Gateway', () => {
     const uuid = v4();
     const withoutToken = gateway(null);
 
-    const responses = await Promise.all([
-      withoutToken.reserveAccount(email),
-      withoutToken.getReservation(email),
-      withoutToken.cancelReservation(uuid),
-      withoutToken.assignPlan(uuid, tierId),
-      withoutToken.sendSetupEmail(uuid),
-    ]);
+    const responses = [
+      await withoutToken.reserveAccount(email),
+      await withoutToken.getReservation(email),
+      await withoutToken.cancelReservation(uuid),
+      await withoutToken.assignPlan(uuid, tierId),
+      await withoutToken.sendSetupEmail(uuid),
+    ];
 
     expect(responses.map(({ status }) => status)).toEqual(
       Array(5).fill(HttpStatus.UNAUTHORIZED),
