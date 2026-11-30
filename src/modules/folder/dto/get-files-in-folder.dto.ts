@@ -7,12 +7,12 @@ import { RequiredPaginationDto } from '../../../common/dto/basic-pagination.dto'
 export class GetFilesInFoldersDto extends RequiredPaginationDto {
   @ApiProperty({
     description: 'Field to sort by',
-    enum: ['updatedAt', 'size', 'id', 'plainName', 'uuid'],
+    enum: ['updatedAt', 'size', 'plainName', 'uuid'],
     required: false,
   })
   @IsOptional()
   @ValidateIf((o) => o.order !== undefined)
-  @IsEnum(['updatedAt', 'size', 'id', 'plainName', 'uuid'])
+  @IsEnum(['updatedAt', 'size', 'plainName', 'uuid'])
   sort?: SortableFileAttributes;
 
   @ApiProperty({
