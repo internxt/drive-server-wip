@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'crypto';
+import { generateKeyPairSync } from 'node:crypto';
 import { type INestApplication } from '@nestjs/common';
 import { sign } from 'jsonwebtoken';
 import request from 'supertest';

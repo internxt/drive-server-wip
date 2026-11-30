@@ -229,7 +229,7 @@ describe('Gateway', () => {
     ];
 
     expect(responses.map(({ status }) => status)).toEqual(
-      Array(5).fill(HttpStatus.UNAUTHORIZED),
+      new Array(5).fill(HttpStatus.UNAUTHORIZED),
     );
   });
 

@@ -19,7 +19,7 @@ class MockBridgeService {
     { userId: string; uuid: string }
   >();
 
-  async createUser(email: string) {
+  createUser(email: string) {
     if (!this.networkUsersByEmail.has(email)) {
       this.networkUsersByEmail.set(email, {
         userId: `$2a$08$${v4().replace(/-/g, '').substring(0, 53)}`,
@@ -27,7 +27,7 @@ class MockBridgeService {
       });
     }
 
-    return this.networkUsersByEmail.get(email);
+    return Promise.resolve(this.networkUsersByEmail.get(email));
   }
 
   async createBucket() {
@@ -38,8 +38,8 @@ class MockBridgeService {
     return;
   }
 
-  async setStorage() {
-    return;
+  setStorage() {
+    return Promise.resolve();
   }
 
   createNetworkEnvironment() {

@@ -410,13 +410,13 @@ describe('User Registration E2E', () => {
       expect(account.tierId).toBe(paidTier.id);
       expect(account.emailVerified).toBe(true);
     });
-
-    function lastSetupLinkSentTo(email: string): string {
-      const [, { setupUrl }] = mailer.sendAccountSetupEmail.mock.calls
-        .filter(([recipient]) => recipient === email)
-        .at(-1);
-
-      return setupUrl.split('/complete-account/')[1];
-    }
   });
+
+  function lastSetupLinkSentTo(email: string): string {
+    const [, { setupUrl }] = mailer.sendAccountSetupEmail.mock.calls.findLast(
+      ([recipient]) => recipient === email,
+    );
+
+    return setupUrl.split('/complete-account/')[1];
+  }
 });
