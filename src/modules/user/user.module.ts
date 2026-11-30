@@ -37,6 +37,8 @@ import { AppSumoModule } from '../app-sumo/app-sumo.module';
 import { PlanModule } from '../plan/plan.module';
 import { SequelizePreCreatedUsersRepository } from './pre-created-users.repository';
 import { PreCreatedUserModel } from './pre-created-users.model';
+import { SequelizeAccountSetupRepository } from './account-setup.repository';
+import { AccountSetupModel } from './account-setup.model';
 import { SharingModule } from '../sharing/sharing.module';
 import { SequelizeAttemptChangeEmailRepository } from './attempt-change-email.repository';
 import { AttemptChangeEmailModel } from './attempt-change-email.model';
@@ -59,6 +61,7 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
     SequelizeModule.forFeature([
       UserModel,
       PreCreatedUserModel,
+      AccountSetupModel,
       ReferralModel,
       UserReferralModel,
       FriendInvitationModel,
@@ -91,6 +94,7 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
   providers: [
     SequelizeUserRepository,
     SequelizePreCreatedUsersRepository,
+    SequelizeAccountSetupRepository,
     SequelizeSharedWorkspaceRepository,
     SequelizeReferralRepository,
     SequelizeKeyServerRepository,
