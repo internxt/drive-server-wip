@@ -50,6 +50,11 @@ import { Usage, UsageType } from '../src/modules/usage/usage.domain';
 import { Notification } from '../src/modules/notifications/domain/notification.domain';
 import { UserNotificationStatus } from '../src/modules/notifications/domain/user-notification-status.domain';
 import { AuditLog } from '../src/common/audit-logs/audit-logs.domain';
+import { AccountSetup } from '../src/modules/user/account-setup.domain';
+import {
+  AccountSetupStatus,
+  type AccountSetupAttributes,
+} from '../src/modules/user/account-setup.attributes';
 import {
   AuditAction,
   AuditEntityType,
@@ -267,6 +272,19 @@ export const newPreCreatedUser = (): PreCreatedUser => {
     publicKyberKey: 'public-kyber-key',
   });
 };
+
+export const newAccountSetup = (
+  attributes?: Partial<AccountSetupAttributes>,
+): AccountSetup =>
+  AccountSetup.build({
+    userUuid: v4(),
+    email: randomDataGenerator.email(),
+    status: AccountSetupStatus.AwaitingPayment,
+    tierId: null,
+    setupEmailSentAt: null,
+    setupEmailResendCount: 0,
+    ...attributes,
+  });
 
 export const publicUser = (): User => {
   const user = newUser();
