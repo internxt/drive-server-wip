@@ -73,14 +73,18 @@ describe('Email link token', () => {
     expect(exp).toBe(Math.floor(expiresAt.getTime() / 1000));
   });
 
-  it('When it is signed without an expiration, then the token does not expire', () => {
+  it('When it is signed without an expiration, then the token expires in 2 days', () => {
+    jest.useFakeTimers({ now: Time.now('2026-01-01T00:00:00Z') });
+    const inTwoDays = Time.now('2026-01-03T00:00:00Z');
+
     const token = signEmailLinkToken(
       EmailLinkTokenAction.Invitation,
       invitation,
     );
 
-    const { exp } = jwt.decode(token) as { exp?: number };
-    expect(exp).toBeUndefined();
+    const { exp } = jwt.decode(token) as { exp: number };
+    expect(exp).toBe(Math.floor(inTwoDays.getTime() / 1000));
+    jest.useRealTimers();
   });
 
   it('When the token has expired, then it is not valid', () => {

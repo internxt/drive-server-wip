@@ -274,7 +274,7 @@ describe('WorkspacesUsecases', () => {
           type: 'workspace',
         },
       });
-      expect(decoded.exp).toBeUndefined();
+      expect(decoded.exp).toBeDefined();
     });
 
     it('When user is already registered, then it should be successfully invited', async () => {
