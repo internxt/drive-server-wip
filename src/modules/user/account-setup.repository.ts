@@ -8,7 +8,7 @@ import {
 import { AccountSetup } from './account-setup.domain';
 
 type AccountSetupUpdate = Partial<
-  Omit<AccountSetupAttributes, 'userUuid' | 'email' | 'createdAt' | 'updatedAt'>
+  Omit<AccountSetupAttributes, 'email' | 'createdAt' | 'updatedAt'>
 >;
 
 @Injectable()

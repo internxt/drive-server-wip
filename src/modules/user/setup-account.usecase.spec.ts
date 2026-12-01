@@ -141,7 +141,36 @@ describe('SetupAccountUseCase', () => {
       expect(accountSetupRepository.findOrCreate).not.toHaveBeenCalled();
       expect(accountSetupRepository.updateByUserUuid).toHaveBeenCalledWith(
         networkUuid,
-        { status: AccountSetupStatus.AwaitingPayment, tierId: null },
+        {
+          userUuid: networkUuid,
+          status: AccountSetupStatus.AwaitingPayment,
+          tierId: null,
+        },
+      );
+    });
+
+    it('When the user cancelled the plan and the network user was recreated with another uuid, then the account setup moves to the new uuid', async () => {
+      const previousNetworkUuid = v4();
+      const cancelled = newAccountSetup({
+        userUuid: previousNetworkUuid,
+        email,
+        status: AccountSetupStatus.Cancelled,
+      });
+      accountSetupRepository.findByEmail.mockResolvedValue(cancelled);
+
+      const result = await setupAccountUseCase.getOrCreate(email);
+
+      expect(result).toEqual({
+        uuid: networkUuid,
+        status: AccountSetupStatus.AwaitingPayment,
+      });
+      expect(accountSetupRepository.updateByUserUuid).toHaveBeenCalledWith(
+        previousNetworkUuid,
+        {
+          userUuid: networkUuid,
+          status: AccountSetupStatus.AwaitingPayment,
+          tierId: null,
+        },
       );
     });
 

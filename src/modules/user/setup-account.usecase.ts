@@ -53,13 +53,14 @@ export class SetupAccountUseCase {
     if (accountSetup) {
       await this.accountSetupRepository.updateByUserUuid(
         accountSetup.userUuid,
-        { status: AccountSetupStatus.AwaitingPayment, tierId: null },
+        {
+          userUuid: uuid,
+          status: AccountSetupStatus.AwaitingPayment,
+          tierId: null,
+        },
       );
 
-      return {
-        uuid: accountSetup.userUuid,
-        status: AccountSetupStatus.AwaitingPayment,
-      };
+      return { uuid, status: AccountSetupStatus.AwaitingPayment };
     }
 
     const newAccountSetup = await this.accountSetupRepository.findOrCreate({
