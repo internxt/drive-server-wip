@@ -53,6 +53,7 @@ describe('User Registration E2E', () => {
   let sharingModel: typeof SharingModel;
   let roleModel: typeof RoleModel;
   let createdUserIds: number[] = [];
+  let reservedEmails: string[] = [];
   const mailer = createMock<MailerService>();
   const captcha = createMock<CaptchaService>({
     verifyCaptcha: jest.fn().mockResolvedValue(true),
@@ -94,6 +95,12 @@ describe('User Registration E2E', () => {
     while (cleanups.length) {
       await cleanups.pop()();
     }
+    const accounts = await userModel.findAll({
+      where: { email: reservedEmails },
+    });
+    createdUserIds.push(...accounts.map(({ id }) => id));
+    await preCreatedUserModel.destroy({ where: { username: reservedEmails } });
+    reservedEmails = [];
     for (const userId of createdUserIds) {
       await userModel.update({ rootFolderId: null }, { where: { id: userId } });
       await keyServerModel.destroy({ where: { userId } });
@@ -237,6 +244,28 @@ describe('User Registration E2E', () => {
         await signUp(email);
 
         expect(await whoIsInvited(invitation)).toBe(preCreatedUser.uuid);
+      });
+
+      it('When the email was invited before an unpaid checkout, then signing up with it does not reach the invitations', async () => {
+        const { email, invitation } =
+          await shareFolderWithEmailWithoutAccount();
+        reservedEmails.push(email);
+        await gatewayClient(app).reserveAccount(email).expect(HttpStatus.OK);
+
+        const account = await signUp(email);
+
+        expect(await whoIsInvited(invitation)).not.toBe(account.uuid);
+      });
+
+      it('When the email was invited after an unpaid checkout, then signing up with it does not reach the invitations', async () => {
+        const email = `invited-${v4()}@test.com`;
+        reservedEmails.push(email);
+        await gatewayClient(app).reserveAccount(email).expect(HttpStatus.OK);
+        const { invitation } = await shareFolderWithEmailWithoutAccount(email);
+
+        const account = await signUp(email);
+
+        expect(await whoIsInvited(invitation)).not.toBe(account.uuid);
       });
     });
 
@@ -437,6 +466,16 @@ describe('User Registration E2E', () => {
       expect(user.emailVerified).toBe(false);
       expect(await whoIsInvited(invitation)).toBe(preCreatedUser.uuid);
     });
+
+    it('When the email has an unpaid checkout and the user signs up without the token, then the invitations stay out of their reach', async () => {
+      const { email, invitation } = await shareFolderWithEmailWithoutAccount();
+      reservedEmails.push(email);
+      await gatewayClient(app).reserveAccount(email).expect(HttpStatus.OK);
+
+      const user = await signUpFromInvitationLink(email, invitation);
+
+      expect(await whoIsInvited(invitation)).not.toBe(user.uuid);
+    });
   });
 
   describe('PATCH /users/profile - Profile update', () => {
@@ -475,19 +514,6 @@ describe('User Registration E2E', () => {
   });
 
   describe('POST /users/pre-created-users/complete-setup', () => {
-    let reservedEmails: string[] = [];
-
-    afterEach(async () => {
-      const accounts = await userModel.findAll({
-        where: { email: reservedEmails },
-      });
-      createdUserIds.push(...accounts.map(({ id }) => id));
-      await app
-        .get(getModelToken(PreCreatedUserModel))
-        .destroy({ where: { username: reservedEmails } });
-      reservedEmails = [];
-    });
-
     it('When the user follows the setup email link, then the account is created with the reserved uuid and the assigned plan', async () => {
       const { email, ...registrationData } = encryptRegistrationData(
         await generateValidRegistrationData(),
@@ -526,8 +552,9 @@ describe('User Registration E2E', () => {
     return setupUrl.split('/complete-account/')[1];
   }
 
-  const shareFolderWithEmailWithoutAccount = async () => {
-    const email = `invited-${v4()}@test.com`;
+  const shareFolderWithEmailWithoutAccount = async (
+    email = `invited-${v4()}@test.com`,
+  ) => {
     const owner = await createTestUser(app);
     const [preCreatedUser] = await userUseCases.preCreateUser({ email });
     const role = await roleModel.findOne();

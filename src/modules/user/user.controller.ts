@@ -147,6 +147,11 @@ export class UserController {
 
       const response = await this.userUseCases.createUser(createUserDto);
 
+      await this.userUseCases.detachPreCreatedUserFromAccount(
+        response.user.email,
+        response.user.uuid,
+      );
+
       const { ecc, kyber } = this.keyServerUseCases.parseKeysInput(
         createUserDto.keys,
         {
@@ -308,6 +313,11 @@ export class UserController {
         ...createUserDto,
         emailVerified,
       });
+
+      await this.userUseCases.detachPreCreatedUserFromAccount(
+        userCreated.user.email,
+        userCreated.user.uuid,
+      );
 
       const { ecc, kyber } = this.keyServerUseCases.parseKeysInput(
         createUserDto.keys,

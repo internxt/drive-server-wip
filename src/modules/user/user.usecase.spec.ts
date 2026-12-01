@@ -906,7 +906,7 @@ describe('User use cases', () => {
   });
 
   describe('getUserNotificationTokens', () => {
-    it('When getting notification tokens, Then it should return the user\'s tokens', async () => {
+    it("When getting notification tokens, Then it should return the user's tokens", async () => {
       const user = newUser();
       const mockTokens: UserNotificationTokens[] = [
         newNotificationToken(),
@@ -4229,6 +4229,77 @@ describe('User use cases', () => {
     });
   });
 
+  describe('detachPreCreatedUserFromAccount', () => {
+    it('When the pre-created user has the uuid of the new account, then it keeps only its invitations, under another uuid', async () => {
+      const preCreatedUser = newPreCreatedUser();
+      jest
+        .spyOn(preCreatedUsersRepository, 'findByUsername')
+        .mockResolvedValue(preCreatedUser);
+      jest
+        .spyOn(sharingRepository, 'updateAllUserSharedWith')
+        .mockResolvedValue(undefined);
+      jest
+        .spyOn(workspaceRepository, 'updateInvitesBy')
+        .mockResolvedValue(undefined);
+      jest
+        .spyOn(preCreatedUsersRepository, 'updateByUuid')
+        .mockResolvedValue(undefined);
+
+      await userUseCases.detachPreCreatedUserFromAccount(
+        preCreatedUser.email,
+        preCreatedUser.uuid,
+      );
+
+      const [[, { uuid: newUuid }]] = jest.mocked(
+        preCreatedUsersRepository.updateByUuid,
+      ).mock.calls;
+      expect(newUuid).not.toBe(preCreatedUser.uuid);
+      expect(preCreatedUsersRepository.updateByUuid).toHaveBeenCalledWith(
+        preCreatedUser.uuid,
+        { uuid: newUuid, status: null, tierId: null },
+      );
+      expect(sharingRepository.updateAllUserSharedWith).toHaveBeenCalledWith(
+        preCreatedUser.uuid,
+        { sharedWith: newUuid },
+      );
+      expect(workspaceRepository.updateInvitesBy).toHaveBeenCalledWith(
+        { invitedUser: preCreatedUser.uuid },
+        { invitedUser: newUuid },
+      );
+    });
+
+    it('When the pre-created user has another uuid, then nothing changes', async () => {
+      const preCreatedUser = newPreCreatedUser();
+      jest
+        .spyOn(preCreatedUsersRepository, 'findByUsername')
+        .mockResolvedValue(preCreatedUser);
+      jest.spyOn(preCreatedUsersRepository, 'updateByUuid');
+      jest.spyOn(sharingRepository, 'updateAllUserSharedWith');
+
+      await userUseCases.detachPreCreatedUserFromAccount(
+        preCreatedUser.email,
+        v4(),
+      );
+
+      expect(preCreatedUsersRepository.updateByUuid).not.toHaveBeenCalled();
+      expect(sharingRepository.updateAllUserSharedWith).not.toHaveBeenCalled();
+    });
+
+    it('When there is no pre-created user, then nothing changes', async () => {
+      jest
+        .spyOn(preCreatedUsersRepository, 'findByUsername')
+        .mockResolvedValue(null);
+      jest.spyOn(preCreatedUsersRepository, 'updateByUuid');
+
+      await userUseCases.detachPreCreatedUserFromAccount(
+        'someone@internxt.com',
+        v4(),
+      );
+
+      expect(preCreatedUsersRepository.updateByUuid).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findByUuids', () => {
     it('When finding users by UUIDs, then it should call the repository with uuids', async () => {
       const uuids = [v4(), v4()];
@@ -6365,7 +6436,7 @@ describe('User use cases', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('When the setup email is resent, then it counts towards today\'s limit together with the new link', async () => {
+    it("When the setup email is resent, then it counts towards today's limit together with the new link", async () => {
       const preCreatedUser = pendingSetupUser({
         count: 2,
         lastSentAt: oneHourAgo,

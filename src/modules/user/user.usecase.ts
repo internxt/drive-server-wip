@@ -737,6 +737,34 @@ export class UserUseCases {
     await this.preCreatedUserRepository.deleteByUuid(preCreatedUser.uuid);
   }
 
+  // TODO: remove once pre-created users and users never share the same uuid
+  async detachPreCreatedUserFromAccount(
+    email: User['email'],
+    accountUuid: User['uuid'],
+  ): Promise<void> {
+    const preCreatedUser =
+      await this.preCreatedUserRepository.findByUsername(email);
+
+    if (preCreatedUser?.uuid !== accountUuid) {
+      return;
+    }
+
+    const newUuid = v4();
+
+    await this.preCreatedUserRepository.updateByUuid(accountUuid, {
+      uuid: newUuid,
+      status: null,
+      tierId: null,
+    });
+    await this.sharingRepository.updateAllUserSharedWith(accountUuid, {
+      sharedWith: newUuid,
+    });
+    await this.workspaceRepository.updateInvitesBy(
+      { invitedUser: accountUuid },
+      { invitedUser: newUuid },
+    );
+  }
+
   async replacePreCreatedUser(
     email: string,
     newUserUuid: string,
