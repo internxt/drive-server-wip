@@ -1787,12 +1787,13 @@ describe('Sharing Use Cases', () => {
       sharedWith: inviteeUser.uuid,
       roleId: v4(),
     });
+    invite.expirationAt = null;
     const acceptInviteDto = {
       encryptionKey: 'encryptionKey',
       encryptionAlgorithm: 'aes-256-gcm',
     };
 
-    it('When user accepts invite, then it creates sharing and deletes invite', async () => {
+    it('When user accepts invite without expiration, then it creates sharing and deletes invite', async () => {
       sharingRepository.getInviteById.mockResolvedValue(invite);
       folderUseCases.getByUuid.mockResolvedValue(folder);
       usersUsecases.findById.mockResolvedValue(owner);
@@ -1809,6 +1810,31 @@ describe('Sharing Use Cases', () => {
       expect(sharingRepository.createSharing).toHaveBeenCalled();
       expect(sharingRepository.createSharingRole).toHaveBeenCalled();
       expect(sharingRepository.deleteInvite).toHaveBeenCalledWith(invite);
+    });
+
+    it('When invite is expired, then it deletes the invite without granting access', async () => {
+      const expiredInvite = newSharingInvite({
+        itemId: folder.uuid,
+        itemType: 'folder',
+        sharedWith: inviteeUser.uuid,
+        expirationAt: Time.daysAgo(1),
+      });
+      sharingRepository.getInviteById.mockResolvedValue(expiredInvite);
+      sharingRepository.deleteInvite.mockResolvedValue();
+
+      await expect(
+        sharingService.acceptInvite(
+          inviteeUser,
+          expiredInvite.id,
+          acceptInviteDto,
+        ),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(sharingRepository.deleteInvite).toHaveBeenCalledWith(
+        expiredInvite,
+      );
+      expect(sharingRepository.createSharing).not.toHaveBeenCalled();
+      expect(sharingRepository.createSharingRole).not.toHaveBeenCalled();
     });
 
     it('When user accepts request invite, then it uses provided encryption', async () => {
@@ -1886,6 +1912,7 @@ describe('Sharing Use Cases', () => {
         itemType: 'file' as const,
         sharedWith: inviteeUser.uuid,
         roleId: v4(),
+        expirationAt: Time.dateWithTimeAdded(1, 'day'),
       });
 
       jest.spyOn(fileInvite, 'isSharedWith').mockReturnValue(true);

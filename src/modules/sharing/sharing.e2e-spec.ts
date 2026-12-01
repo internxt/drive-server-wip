@@ -9,6 +9,7 @@ import { type Folder } from '../folder/folder.domain';
 import { SequelizeSharingRepository } from './sharing.repository';
 import { SHARING_ACCESS_TOKEN_INVALID } from './exception/sharing-access-token-invalid.exception';
 import { type Sharing, SharingType } from './sharing.domain';
+import { newSharingInvite } from '../../../test/fixtures';
 import {
   createTestUser,
   type TestUserContext,
@@ -41,6 +42,79 @@ describe('Sharing module', () => {
 
   afterAll(async () => {
     await app.close();
+  });
+
+  describe('POST /sharings/invites/:id/accept - Accepts a sharing invitation', () => {
+    let folder: Folder;
+
+    const createInvite = async (expirationAt: Date) => {
+      const [role] = await sharingRepository.findRoles();
+      return sharingRepository.createInvite(
+        newSharingInvite({
+          itemId: folder.uuid,
+          itemType: 'folder',
+          sharedWith: otherUser.user.uuid,
+          roleId: role.id,
+          expirationAt,
+        }),
+      );
+    };
+
+    beforeEach(async () => {
+      folder = await folderRepository.create(
+        owner.user.id,
+        'shared folder',
+        owner.rootFolder.bucket,
+        owner.rootFolder.id,
+        '03-aes',
+        owner.rootFolder.uuid,
+      );
+    });
+
+    afterEach(async () => {
+      await sharingRepository.deleteInvitesBy({ itemId: folder.uuid });
+      await sharingRepository.deleteSharingsBy({ itemId: folder.uuid });
+    });
+
+    it('When the invitation has not expired, then accepting it grants access', async () => {
+      const invite = await createInvite(Time.dateWithTimeAdded(1, 'day'));
+
+      await request(app.getHttpServer())
+        .post(`/sharings/invites/${invite.id}/accept`)
+        .set('Authorization', `Bearer ${otherUser.token}`)
+        .send({})
+        .expect(HttpStatus.CREATED);
+
+      const sharing = await sharingRepository.findSharingByItemAndSharedWith(
+        folder.uuid,
+        otherUser.user.uuid,
+      );
+      expect(sharing).toMatchObject({
+        type: SharingType.Private,
+        ownerId: owner.user.uuid,
+      });
+      await expect(
+        sharingRepository.findSharingRoleBy({ sharingId: sharing.id }),
+      ).resolves.toMatchObject({ roleId: invite.roleId });
+    });
+
+    it('When the invitation has expired, then accepting it grants no access', async () => {
+      const invite = await createInvite(Time.dateWithTimeAdded(-1, 'hour'));
+
+      const response = await request(app.getHttpServer())
+        .post(`/sharings/invites/${invite.id}/accept`)
+        .set('Authorization', `Bearer ${otherUser.token}`)
+        .send({})
+        .expect(HttpStatus.NOT_FOUND);
+
+      expect(response.body.message).toBe('Invitation expired');
+      await expect(
+        sharingRepository.findSharingByItemAndSharedWith(
+          folder.uuid,
+          otherUser.user.uuid,
+        ),
+      ).resolves.toBeNull();
+    });
   });
 
   describe('POST /sharings - Creates a public sharing', () => {

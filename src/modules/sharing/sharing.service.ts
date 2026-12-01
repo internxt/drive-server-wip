@@ -1258,6 +1258,11 @@ export class SharingService {
       throw new ForbiddenException();
     }
 
+    if (invite.isExpired()) {
+      await this.sharingRepository.deleteInvite(invite);
+      throw new NotFoundException('Invitation expired');
+    }
+
     if (invite.isARequest()) {
       if (
         !acceptInviteDto.encryptionAlgorithm ||
@@ -1999,9 +2004,8 @@ export class SharingService {
         'We were not able to validate this invitation',
       );
     }
-    const now = new Date();
 
-    if (now > sharingInvite.expirationAt) {
+    if (sharingInvite.isExpired()) {
       await this.sharingRepository.deleteInvite(sharingInvite);
       throw new NotFoundException('Invitation expired');
     }

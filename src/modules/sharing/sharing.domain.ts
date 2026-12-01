@@ -1,3 +1,4 @@
+import { Time } from '../../lib/time';
 import type { File } from '../file/file.domain';
 import type { Folder } from '../folder/folder.domain';
 import type { User } from '../user/user.domain';
@@ -5,7 +6,6 @@ import type { WorkspaceTeam } from '../workspaces/domains/workspace-team.domain'
 
 export const HYBRID_ALGORITHM = 'hybrid';
 export const HYBRID_ALGORITHM_WITH_BUCKET_KEY = 'hybrid-v2';
-
 
 export type Item = File | Folder;
 type ItemId = File['uuid'] | Folder['uuid'];
@@ -143,7 +143,10 @@ export class Sharing implements SharingAttributes {
   }
 
   isHybrid(): boolean {
-    return this.encryptionAlgorithm === HYBRID_ALGORITHM || this.encryptionAlgorithm === HYBRID_ALGORITHM_WITH_BUCKET_KEY;
+    return (
+      this.encryptionAlgorithm === HYBRID_ALGORITHM ||
+      this.encryptionAlgorithm === HYBRID_ALGORITHM_WITH_BUCKET_KEY
+    );
   }
 
   isProtected(): boolean {
@@ -276,8 +279,15 @@ export class SharingInvite implements SharingInviteAttributes {
     return user.uuid === this.sharedWith;
   }
 
+  isExpired(): boolean {
+    return !!this.expirationAt && Time.now() > this.expirationAt;
+  }
+
   isHybrid(): boolean {
-    return this.encryptionAlgorithm === HYBRID_ALGORITHM || this.encryptionAlgorithm === HYBRID_ALGORITHM_WITH_BUCKET_KEY;
+    return (
+      this.encryptionAlgorithm === HYBRID_ALGORITHM ||
+      this.encryptionAlgorithm === HYBRID_ALGORITHM_WITH_BUCKET_KEY
+    );
   }
 
   toJSON(): SharingInviteAttributes {
