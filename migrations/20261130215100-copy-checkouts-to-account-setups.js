@@ -20,6 +20,7 @@ module.exports = {
         { transaction },
       );
 
+      // Moves the invitations of pre-created users with a checkout to a new uuid, so they stop sharing the network uuid.
       await queryInterface.sequelize.query(
         `
         CREATE TEMP TABLE invited_checkouts ON COMMIT DROP AS
