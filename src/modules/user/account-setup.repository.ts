@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
+import { QueryTypes } from 'sequelize';
 import { AccountSetupModel } from './account-setup.model';
 import {
   type AccountSetupAttributes,
@@ -8,7 +9,7 @@ import {
 import { AccountSetup } from './account-setup.domain';
 
 type AccountSetupUpdate = Partial<
-  Omit<AccountSetupAttributes, 'userUuid' | 'email' | 'createdAt' | 'updatedAt'>
+  Omit<AccountSetupAttributes, 'email' | 'createdAt' | 'updatedAt'>
 >;
 
 @Injectable()
@@ -22,10 +23,20 @@ export class SequelizeAccountSetupRepository {
     attributes: Pick<AccountSetupAttributes, 'userUuid' | 'email' | 'status'>,
   ): Promise<AccountSetup> {
     const { userUuid, email, status } = attributes;
-    const [accountSetup] = await this.accountSetupModel.findOrCreate({
-      where: { userUuid, email: email.toLowerCase() },
-      defaults: { status },
-    });
+    const [accountSetup] = await this.accountSetupModel.sequelize.query(
+      `
+      INSERT INTO account_setups (user_uuid, email, status)
+      VALUES (:userUuid, :email, :status)
+      ON CONFLICT (email) DO UPDATE SET email = EXCLUDED.email
+      RETURNING *
+      `,
+      {
+        replacements: { userUuid, email: email.toLowerCase(), status },
+        model: AccountSetupModel,
+        mapToModel: true,
+        type: QueryTypes.SELECT,
+      },
+    );
 
     return this.toDomain(accountSetup);
   }

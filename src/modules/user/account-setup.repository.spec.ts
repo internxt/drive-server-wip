@@ -27,27 +27,32 @@ describe('SequelizeAccountSetupRepository', () => {
   });
 
   describe('findOrCreate', () => {
-    it('When it is called, then the account setup of that user uuid and email is returned, created with the given status if it did not exist', async () => {
+    it('When it is called, then the account setup of that email is returned, created with the given user uuid and status if it did not exist', async () => {
       const accountSetup = newAccountSetup();
       jest
-        .spyOn(accountSetupModel, 'findOrCreate')
+        .spyOn(accountSetupModel.sequelize, 'query')
         .mockResolvedValueOnce([
-          { toJSON: () => ({ ...accountSetup }) } as AccountSetupModel,
-          true,
-        ]);
+          { toJSON: () => ({ ...accountSetup }) },
+        ] as any);
 
       const result = await repository.findOrCreate({
         userUuid: accountSetup.userUuid,
-        email: accountSetup.email,
+        email: accountSetup.email.toUpperCase(),
         status: AccountSetupStatus.AwaitingPayment,
       });
 
       expect(result).toBeInstanceOf(AccountSetup);
       expect(result).toMatchObject({ ...accountSetup });
-      expect(accountSetupModel.findOrCreate).toHaveBeenCalledWith({
-        where: { userUuid: accountSetup.userUuid, email: accountSetup.email },
-        defaults: { status: AccountSetupStatus.AwaitingPayment },
-      });
+      expect(accountSetupModel.sequelize.query).toHaveBeenCalledWith(
+        expect.stringContaining('ON CONFLICT (email)'),
+        expect.objectContaining({
+          replacements: {
+            userUuid: accountSetup.userUuid,
+            email: accountSetup.email.toLowerCase(),
+            status: AccountSetupStatus.AwaitingPayment,
+          },
+        }),
+      );
     });
   });
 

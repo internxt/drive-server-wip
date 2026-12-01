@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { IsEnum } from 'class-validator';
-import { PreCreatedUserStatus } from '../../user/pre-created-users.attributes';
+import { AccountSetupStatus } from '../../user/account-setup.attributes';
 
 export class PreCreateUserForCheckoutResponseDto {
   @ApiProperty({
@@ -14,6 +14,6 @@ export class PreCreateUserForCheckoutResponseDto {
     description: 'The status of the pre-created user',
     required: false,
   })
-  @IsEnum(PreCreatedUserStatus)
-  status?: PreCreatedUserStatus;
+  @IsEnum(AccountSetupStatus)
+  status?: AccountSetupStatus;
 }

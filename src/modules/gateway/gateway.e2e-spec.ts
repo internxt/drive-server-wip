@@ -14,16 +14,17 @@ import {
   gatewayClient,
   trustGatewayKeys,
 } from '../../../test/helpers/gateway.helper';
-import { PreCreatedUserStatus } from '../user/pre-created-users.attributes';
+import { AccountSetupStatus } from '../user/account-setup.attributes';
 import { BridgeService } from '../../externals/bridge/bridge.service';
 import { MailerService } from '../../externals/mailer/mailer.service';
-import { PreCreatedUserModel } from '../user/pre-created-users.model';
+import { AccountSetupModel } from '../user/account-setup.model';
 import { TierModel } from '../feature-limit/models/tier.model';
 
 describe('Gateway', () => {
   let app: NestExpressApplication;
-  let preCreatedUserModel: typeof PreCreatedUserModel;
+  let accountSetupModel: typeof AccountSetupModel;
   let setStorage: jest.SpyInstance;
+  let createNetworkUser: jest.SpyInstance;
   const mailer = createMock<MailerService>();
   let tierId: string;
   let emails: string[] = [];
@@ -32,8 +33,9 @@ describe('Gateway', () => {
   beforeAll(async () => {
     trustGatewayKeys();
     app = await createTestApp({ overrides: [[MailerService, mailer]] });
-    preCreatedUserModel = app.get(getModelToken(PreCreatedUserModel));
+    accountSetupModel = app.get(getModelToken(AccountSetupModel));
     setStorage = jest.spyOn(app.get(BridgeService), 'setStorage');
+    createNetworkUser = jest.spyOn(app.get(BridgeService), 'createUser');
 
     const tier = await app
       .get<typeof TierModel>(getModelToken(TierModel))
@@ -46,7 +48,7 @@ describe('Gateway', () => {
   });
 
   afterEach(async () => {
-    await preCreatedUserModel.destroy({ where: { username: emails } });
+    await accountSetupModel.destroy({ where: { email: emails } });
     emails = [];
     await Promise.all(
       registeredUsers.map((registered) => registered.cleanup()),
@@ -67,7 +69,7 @@ describe('Gateway', () => {
       expect(response.status).toBe(HttpStatus.OK);
       expect(response.body).toEqual({
         uuid: expect.any(String),
-        status: PreCreatedUserStatus.AwaitingPayment,
+        status: AccountSetupStatus.AwaitingPayment,
       });
     });
 
@@ -80,7 +82,7 @@ describe('Gateway', () => {
       expect(response.status).toBe(HttpStatus.OK);
       expect(response.body).toEqual({
         uuid,
-        status: PreCreatedUserStatus.AwaitingPayment,
+        status: AccountSetupStatus.AwaitingPayment,
       });
     });
 
@@ -97,14 +99,16 @@ describe('Gateway', () => {
       const email = await newEmail();
       const uuid = await existingReservationFor(email);
       await gateway().cancelReservation(uuid).expect(HttpStatus.OK);
+      createNetworkUser.mockClear();
 
       const response = await gateway().reserveAccount(email);
 
       expect(response.status).toBe(HttpStatus.OK);
       expect(response.body).toEqual({
         uuid,
-        status: PreCreatedUserStatus.AwaitingPayment,
+        status: AccountSetupStatus.AwaitingPayment,
       });
+      expect(createNetworkUser).toHaveBeenCalledWith(email);
     });
   });
 
@@ -118,7 +122,7 @@ describe('Gateway', () => {
       expect(response.status).toBe(HttpStatus.OK);
       expect(response.body).toEqual({
         uuid,
-        status: PreCreatedUserStatus.AwaitingPayment,
+        status: AccountSetupStatus.AwaitingPayment,
       });
     });
 
@@ -169,7 +173,7 @@ describe('Gateway', () => {
         expect.anything(),
       );
       expect((await findReservation(uuid)).status).toBe(
-        PreCreatedUserStatus.PendingSetup,
+        AccountSetupStatus.PendingSetup,
       );
     });
 
@@ -202,7 +206,7 @@ describe('Gateway', () => {
 
       expect(response.status).toBe(HttpStatus.OK);
       expect((await findReservation(uuid)).status).toBe(
-        PreCreatedUserStatus.Cancelled,
+        AccountSetupStatus.Cancelled,
       );
     });
 
@@ -253,6 +257,6 @@ describe('Gateway', () => {
   }
 
   function findReservation(uuid: string) {
-    return preCreatedUserModel.findOne({ where: { uuid } });
+    return accountSetupModel.findOne({ where: { userUuid: uuid } });
   }
 });

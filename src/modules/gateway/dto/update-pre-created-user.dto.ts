@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsEnum, IsNumber, IsOptional, IsUUID } from 'class-validator';
-import { PreCreatedUserStatus } from '../../user/pre-created-users.attributes';
+import { AccountSetupStatus } from '../../user/account-setup.attributes';
 
 export class UpdatePreCreatedUserDto {
   @ApiProperty({
@@ -36,9 +36,9 @@ export class UpdatePreCreatedUserDto {
     example: 'awaiting_payment',
     description: 'The status of the pre-created user',
     required: false,
-    enum: PreCreatedUserStatus,
+    enum: AccountSetupStatus,
   })
-  @IsEnum(PreCreatedUserStatus)
+  @IsEnum(AccountSetupStatus)
   @IsOptional()
-  status?: PreCreatedUserStatus;
+  status?: AccountSetupStatus;
 }
