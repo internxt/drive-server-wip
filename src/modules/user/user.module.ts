@@ -3,7 +3,7 @@ import { SequelizeModule } from '@nestjs/sequelize';
 import { BridgeModule } from '../../externals/bridge/bridge.module';
 import { SequelizeUserRepository } from './user.repository';
 import { UserUseCases } from './user.usecase';
-import { SetupCheckoutAccountUseCase } from './setup-account.usecase';
+import { SetupAccountUseCase } from './setup-account.usecase';
 import { UserModel } from './user.model';
 import {
   FriendInvitationModel,
@@ -102,7 +102,7 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
     SequelizeAttemptChangeEmailRepository,
     SequelizeWorkspaceRepository,
     UserUseCases,
-    SetupCheckoutAccountUseCase,
+    SetupAccountUseCase,
     CryptoService,
     BridgeService,
     NotificationService,
@@ -114,7 +114,7 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
   ],
   exports: [
     UserUseCases,
-    SetupCheckoutAccountUseCase,
+    SetupAccountUseCase,
     SequelizeUserRepository,
     SequelizeUserReferralsRepository,
     SequelizeReferralRepository,

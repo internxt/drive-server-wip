@@ -2429,7 +2429,7 @@ describe('User use cases', () => {
     });
   });
 
-  describe('Completing the account setup of a pre-created user', () => {
+  describe('completeAccountSetup', () => {
     const jwtSecret = 'account-setup-test-secret';
     const originalJwtSecret = process.env.JWT_SECRET;
     const paidTierId = v4();
@@ -2822,7 +2822,7 @@ describe('User use cases', () => {
     });
   });
 
-  describe('Checking whether an email has a paid account pending setup', () => {
+  describe('hasPendingAccountSetup', () => {
     it('When the email belongs to a paid pre-created user whose setup email was sent, then the setup is pending', async () => {
       const preCreatedUser = newPreCreatedUser();
       preCreatedUser.setupEmailSentAt = new Date();
@@ -6195,7 +6195,7 @@ describe('User use cases', () => {
     });
   });
 
-  describe('Resending the account setup email', () => {
+  describe('resendAccountSetupEmail', () => {
     const jwtSecret = 'account-setup-resend-test-secret';
     const originalJwtSecret = process.env.JWT_SECRET;
     const now = new Date('2026-09-25T12:00:00.000Z');

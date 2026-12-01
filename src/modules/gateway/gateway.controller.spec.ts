@@ -24,7 +24,7 @@ import { CreatePreCreatedUserDto } from './dto/create-pre-created-user.dto';
 import { GetPreCreatedUserDto } from './dto/get-pre-created-user.dto';
 import { UpdatePreCreatedUserDto } from './dto/update-pre-created-user.dto';
 import { SendAccountSetupEmailDto } from './dto/send-account-setup-email.dto';
-import { SetupCheckoutAccountUseCase } from '../user/setup-account.usecase';
+import { SetupAccountUseCase } from '../user/setup-account.usecase';
 import { PreCreatedUserStatus } from '../user/pre-created-users.attributes';
 
 const toValidatedBody = async <T extends object>(
@@ -40,7 +40,7 @@ describe('Gateway Controller', () => {
   let gatewayUsecases: DeepMocked<GatewayUseCases>;
   let storageNotificationsService: DeepMocked<StorageNotificationService>;
   let loggerMock: DeepMocked<Logger>;
-  let setupAccountUseCase: DeepMocked<SetupCheckoutAccountUseCase>;
+  let setupAccountUseCase: DeepMocked<SetupAccountUseCase>;
 
   beforeEach(async () => {
     loggerMock = createMock<Logger>();
@@ -56,7 +56,7 @@ describe('Gateway Controller', () => {
     gatewayController = moduleRef.get(GatewayController);
     gatewayUsecases = moduleRef.get(GatewayUseCases);
     storageNotificationsService = moduleRef.get(StorageNotificationService);
-    setupAccountUseCase = moduleRef.get(SetupCheckoutAccountUseCase);
+    setupAccountUseCase = moduleRef.get(SetupAccountUseCase);
   });
 
   it('should be defined', () => {

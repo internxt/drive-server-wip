@@ -24,7 +24,7 @@ import { PreCreatedUserNotFoundException } from './exception/pre-created-user-no
 import { buildAccountSetupUrl } from './account-setup-link';
 
 @Injectable()
-export class SetupCheckoutAccountUseCase {
+export class SetupAccountUseCase {
   constructor(
     private readonly userRepository: SequelizeUserRepository,
     private readonly preCreatedUserRepository: SequelizePreCreatedUsersRepository,
