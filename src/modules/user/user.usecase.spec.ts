@@ -15,7 +15,6 @@ import { SequelizeFeatureLimitsRepository } from '../feature-limit/feature-limit
 import { FolderUseCases } from '../folder/folder.usecase';
 import { FileUseCases } from '../file/file.usecase';
 import { AccountTokenAction, ReferralKey, User } from './user.domain';
-import { PreCreatedUserStatus } from './pre-created-users.attributes';
 import { type PreCreatedUser } from './pre-created-user.domain';
 import { SequelizeUserRepository } from './user.repository';
 import { SequelizeSharedWorkspaceRepository } from '../../shared-workspace/shared-workspace.repository';
@@ -55,6 +54,7 @@ import {
   newWorkspaceUser,
   newPreCreatedUser,
   newSharingInvite,
+  newAccountSetup,
 } from '../../../test/fixtures';
 import {
   EmailLinkTokenAction,
@@ -91,6 +91,9 @@ import { AsymmetricEncryptionService } from '../../externals/asymmetric-encrypti
 import { KyberProvider } from '../../externals/asymmetric-encryption/providers/kyber.provider';
 import { SequelizeSharingRepository } from '../sharing/sharing.repository';
 import { SequelizePreCreatedUsersRepository } from './pre-created-users.repository';
+import { SequelizeAccountSetupRepository } from './account-setup.repository';
+import { AccountSetupStatus } from './account-setup.attributes';
+import { type AccountSetup } from './account-setup.domain';
 import { SequelizeReferralRepository } from './referrals.repository';
 import { SequelizeUserReferralsRepository } from './user-referrals.repository';
 import { NotificationService } from '../../externals/notifications/notification.service';
@@ -147,6 +150,7 @@ describe('User use cases', () => {
   let loggerMock: DeepMocked<Logger>;
   let sharingRepository: SequelizeSharingRepository;
   let preCreatedUsersRepository: SequelizePreCreatedUsersRepository;
+  let accountSetupRepository: SequelizeAccountSetupRepository;
   let asymmetricEncryptionService: AsymmetricEncryptionService;
   let workspaceUseCases: WorkspacesUsecases;
   let paymentsService: DeepMocked<PaymentsService>;
@@ -245,6 +249,7 @@ describe('User use cases', () => {
       moduleRef.get<SequelizePreCreatedUsersRepository>(
         SequelizePreCreatedUsersRepository,
       );
+    accountSetupRepository = moduleRef.get(SequelizeAccountSetupRepository);
     asymmetricEncryptionService = moduleRef.get<AsymmetricEncryptionService>(
       AsymmetricEncryptionService,
     );
@@ -906,7 +911,7 @@ describe('User use cases', () => {
   });
 
   describe('getUserNotificationTokens', () => {
-    it('When getting notification tokens, Then it should return the user\'s tokens', async () => {
+    it("When getting notification tokens, Then it should return the user's tokens", async () => {
       const user = newUser();
       const mockTokens: UserNotificationTokens[] = [
         newNotificationToken(),
@@ -2251,6 +2256,9 @@ describe('User use cases', () => {
       expect(userRepository.findByUsername).toHaveBeenCalledWith(
         userMock.email,
       );
+      expect(accountSetupRepository.deleteByEmail).toHaveBeenCalledWith(
+        userMock.email,
+      );
       expect(bridgeService.createUser).toHaveBeenCalledWith(userMock.email);
       expect(bridgeService.createBucket).toHaveBeenCalledWith(
         userMock.email,
@@ -2277,7 +2285,7 @@ describe('User use cases', () => {
       });
     });
 
-    it('When error occurs after user creation, then should rollback and notify', async () => {
+    it('When error occurs after user creation, then should rollback, notify and keep the account setup so it can be retried', async () => {
       const bucketError = new Error('Bucket creation failed');
 
       jest.spyOn(userRepository, 'findByUsername').mockResolvedValueOnce(null);
@@ -2309,6 +2317,7 @@ describe('User use cases', () => {
       expect(userRepository.deleteBy).toHaveBeenCalledWith({
         uuid: userMock.uuid,
       });
+      expect(accountSetupRepository.deleteByEmail).not.toHaveBeenCalled();
     });
   });
 
@@ -2446,7 +2455,8 @@ describe('User use cases', () => {
       privateKey: 'new-private-kyber-key',
     };
 
-    let preCreatedUser: ReturnType<typeof newPreCreatedUser>;
+    let accountSetup: AccountSetup;
+    let invitedUser: ReturnType<typeof newPreCreatedUser>;
     let rootFolder: Folder;
     let createdUserRow: User;
 
@@ -2489,34 +2499,37 @@ describe('User use cases', () => {
     });
 
     beforeEach(() => {
-      const setupEmailSentAt = new Date();
+      const setupEmailSentAt = Time.now();
       setupEmailSentAt.setMilliseconds(0);
-      preCreatedUser = newPreCreatedUser();
-      preCreatedUser.setupEmailSentAt = setupEmailSentAt;
-      preCreatedUser.status = PreCreatedUserStatus.PendingSetup;
-      preCreatedUser.tierId = paidTierId;
+      accountSetup = newAccountSetup({
+        setupEmailSentAt,
+        status: AccountSetupStatus.PendingSetup,
+        tierId: paidTierId,
+      });
+      invitedUser = newPreCreatedUser();
+      invitedUser.email = accountSetup.email;
 
       rootFolder = newFolder();
       createdUserRow = newUser({
         attributes: {
-          uuid: preCreatedUser.uuid,
-          email: preCreatedUser.email,
+          uuid: accountSetup.userUuid,
+          email: accountSetup.email,
           rootFolderId: rootFolder.id,
         },
       });
       rootFolder.userId = createdUserRow.id;
 
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUuid')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByUserUuid')
+        .mockResolvedValue(accountSetup);
       jest
         .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
+        .mockResolvedValue(invitedUser);
       jest.spyOn(userRepository, 'findByUsername').mockResolvedValue(null);
       jest
         .spyOn(cryptoService, 'decryptText')
         .mockImplementation((text) => `decrypted-${text}`);
-      givenBridgeReturnsUuid(preCreatedUser.uuid);
+      givenBridgeReturnsUuid(accountSetup.userUuid);
       jest
         .spyOn(featureLimitRepository, 'getFreeTier')
         .mockResolvedValue({ id: freeTierId } as any);
@@ -2552,22 +2565,22 @@ describe('User use cases', () => {
         .mockResolvedValue(rootFolder);
     });
 
-    it('When the token is valid, then the user is created with the pre-created uuid, its paid tier and a verified email', async () => {
+    it('When the token is valid, then the user is created with the account setup uuid, its paid tier and a verified email', async () => {
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       const result = await userUseCases.completeAccountSetup(
         setupRequest(token),
       );
 
-      expect(result.uuid).toBe(preCreatedUser.uuid);
+      expect(result.uuid).toBe(accountSetup.userUuid);
       expect(result.keys.ecc.publicKey).toBe(eccKeys.publicKey);
       expect(userRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({
-          email: preCreatedUser.email,
-          uuid: preCreatedUser.uuid,
+          email: accountSetup.email,
+          uuid: accountSetup.userUuid,
           tierId: paidTierId,
           emailVerified: true,
         }),
@@ -2576,18 +2589,17 @@ describe('User use cases', () => {
         createdUserRow.id,
         { ecc: eccKeys, kyber: kyberKeys },
       );
-      expect(preCreatedUsersRepository.deleteByUuid).toHaveBeenCalledTimes(1);
-      expect(preCreatedUsersRepository.deleteByUuid).toHaveBeenCalledWith(
-        preCreatedUser.uuid,
+      expect(accountSetupRepository.deleteByEmail).toHaveBeenCalledWith(
+        accountSetup.email,
       );
       expect(userRepository.deleteBy).not.toHaveBeenCalled();
     });
 
-    it('When the pre-created user has no plan stored, then the user gets the free tier', async () => {
-      preCreatedUser.tierId = null;
+    it('When the account setup has no plan stored, then the user gets the free tier', async () => {
+      accountSetup.tierId = null;
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       await userUseCases.completeAccountSetup(setupRequest(token));
@@ -2597,16 +2609,16 @@ describe('User use cases', () => {
       );
     });
 
-    it('When the pre-created user has pending sharing invitations, then they are re-encrypted with the new keys', async () => {
+    it('When the email has pending sharing invitations, then they are re-encrypted with the new keys', async () => {
       const invite = SharingInvite.build({
         id: v4(),
         type: 'OWNER',
         roleId: v4(),
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        createdAt: Time.now(),
+        updatedAt: Time.now(),
         encryptionAlgorithm: 'ecc',
         encryptionKey: 'key-encrypted-for-pre-created-user',
-        sharedWith: preCreatedUser.uuid,
+        sharedWith: invitedUser.uuid,
         itemId: v4(),
         itemType: 'file',
       });
@@ -2620,8 +2632,8 @@ describe('User use cases', () => {
             `key-encrypted-with-${newPublicKeyInBase64}`,
         );
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       await userUseCases.completeAccountSetup(setupRequest(token));
@@ -2629,18 +2641,18 @@ describe('User use cases', () => {
       expect(sharingRepository.bulkUpdate).toHaveBeenCalledWith([
         expect.objectContaining({
           encryptionKey: `key-encrypted-with-${eccKeys.publicKey}`,
-          sharedWith: preCreatedUser.uuid,
+          sharedWith: accountSetup.userUuid,
         }),
       ]);
     });
 
     it('When the account setup was already completed, then the token is rejected as invalid', async () => {
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUuid')
+        .spyOn(accountSetupRepository, 'findByUserUuid')
         .mockResolvedValue(null);
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       await expect(
@@ -2649,17 +2661,13 @@ describe('User use cases', () => {
       expect(userRepository.create).not.toHaveBeenCalled();
     });
 
-    it.each([
-      PreCreatedUserStatus.Cancelled,
-      PreCreatedUserStatus.AwaitingPayment,
-      null,
-    ])(
-      'When the pre-created user status is %s, then the token is rejected as invalid so a cancelled plan cannot complete the setup',
+    it.each([AccountSetupStatus.Cancelled, AccountSetupStatus.AwaitingPayment])(
+      'When the account setup status is %s, then the token is rejected as invalid so a cancelled plan cannot complete the setup',
       async (status) => {
-        preCreatedUser.status = status;
+        accountSetup.status = status;
         const token = signSetupToken(
-          preCreatedUser.uuid,
-          preCreatedUser.setupEmailSentAt,
+          accountSetup.userUuid,
+          accountSetup.setupEmailSentAt,
         );
 
         await expect(
@@ -2671,10 +2679,12 @@ describe('User use cases', () => {
     );
 
     it('When a newer setup email was sent, then the old token is rejected as expired', async () => {
-      const previousEmailSentAt = new Date(
-        preCreatedUser.setupEmailSentAt.getTime() - 60_000,
+      const previousEmailSentAt = Time.dateWithTimeAdded(
+        -1,
+        'minute',
+        accountSetup.setupEmailSentAt,
       );
-      const token = signSetupToken(preCreatedUser.uuid, previousEmailSentAt);
+      const token = signSetupToken(accountSetup.userUuid, previousEmailSentAt);
 
       await expect(
         userUseCases.completeAccountSetup(setupRequest(token)),
@@ -2683,9 +2693,9 @@ describe('User use cases', () => {
     });
 
     it('When the token is past its expiration, then it is rejected as expired', async () => {
-      const sixDaysAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000);
-      preCreatedUser.setupEmailSentAt = sixDaysAgo;
-      const token = signSetupToken(preCreatedUser.uuid, sixDaysAgo);
+      const sixDaysAgo = Time.daysAgo(6);
+      accountSetup.setupEmailSentAt = sixDaysAgo;
+      const token = signSetupToken(accountSetup.userUuid, sixDaysAgo);
 
       await expect(
         userUseCases.completeAccountSetup(setupRequest(token)),
@@ -2695,21 +2705,21 @@ describe('User use cases', () => {
 
     it('When the token was issued in the same second as the setup email, then it is accepted', async () => {
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       const result = await userUseCases.completeAccountSetup(
         setupRequest(token),
       );
 
-      expect(result.uuid).toBe(preCreatedUser.uuid);
+      expect(result.uuid).toBe(accountSetup.userUuid);
     });
 
     it('When the token has an invalid signature, then it is rejected as invalid', async () => {
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
       const tamperedToken = `${token}tampered`;
 
@@ -2729,8 +2739,8 @@ describe('User use cases', () => {
     it('When the token was issued for a different action, then it is rejected as invalid', async () => {
       const token = signJwt(
         {
-          payload: { uuid: preCreatedUser.uuid, action: 'recover-account' },
-          iat: Math.floor(preCreatedUser.setupEmailSentAt.getTime() / 1000),
+          payload: { uuid: accountSetup.userUuid, action: 'recover-account' },
+          iat: Math.floor(accountSetup.setupEmailSentAt.getTime() / 1000),
         },
         jwtSecret,
         { expiresIn: '5d' } as any,
@@ -2742,9 +2752,9 @@ describe('User use cases', () => {
       expect(userRepository.create).not.toHaveBeenCalled();
     });
 
-    it('When the pre-created user never received a setup email, then the token is rejected as invalid', async () => {
-      preCreatedUser.setupEmailSentAt = null;
-      const token = signSetupToken(preCreatedUser.uuid, new Date());
+    it('When the setup email was never sent, then the token is rejected as invalid', async () => {
+      accountSetup.setupEmailSentAt = null;
+      const token = signSetupToken(accountSetup.userUuid, Time.now());
 
       await expect(
         userUseCases.completeAccountSetup(setupRequest(token)),
@@ -2757,8 +2767,8 @@ describe('User use cases', () => {
         .spyOn(keyServerUseCases, 'parseKeysInput')
         .mockReturnValue({ ecc: null, kyber: null });
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       await expect(
@@ -2770,7 +2780,7 @@ describe('User use cases', () => {
       expect(userRepository.create).not.toHaveBeenCalled();
     });
 
-    it('When moving the pending invitations fails, then the account is kept with its plan and the pre-created user is removed anyway', async () => {
+    it('When moving the pending invitations fails, then the account is kept with its plan and the account setup is removed anyway', async () => {
       jest
         .spyOn(workspaceRepository, 'findInvitesBy')
         .mockResolvedValue([newWorkspaceInvite()]);
@@ -2781,125 +2791,114 @@ describe('User use cases', () => {
         .spyOn(workspaceRepository, 'bulkUpdateInvitesKeysAndUsers')
         .mockRejectedValue(new Error('Database unavailable'));
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       const result = await userUseCases.completeAccountSetup(
         setupRequest(token),
       );
 
-      expect(result.uuid).toBe(preCreatedUser.uuid);
+      expect(result.uuid).toBe(accountSetup.userUuid);
       expect(userRepository.create).toHaveBeenCalledWith(
         expect.objectContaining({ tierId: paidTierId }),
       );
       expect(userRepository.deleteBy).not.toHaveBeenCalled();
       expect(folderUseCases.deleteFolderPermanently).not.toHaveBeenCalled();
-      expect(preCreatedUsersRepository.deleteByUuid).toHaveBeenCalledWith(
-        preCreatedUser.uuid,
+      expect(accountSetupRepository.deleteByEmail).toHaveBeenCalledWith(
+        accountSetup.email,
       );
     });
 
-    it('When the keys cannot be saved, then the account is kept with its plan, the invitations are left as they are and the pre-created user is removed', async () => {
+    it('When the keys cannot be saved, then the account is kept with its plan, the invitations are left as they are and the account setup is removed', async () => {
       jest
         .spyOn(keyServerUseCases, 'addKeysToUser')
         .mockResolvedValue({ ecc: null, kyber: null });
       const token = signSetupToken(
-        preCreatedUser.uuid,
-        preCreatedUser.setupEmailSentAt,
+        accountSetup.userUuid,
+        accountSetup.setupEmailSentAt,
       );
 
       const result = await userUseCases.completeAccountSetup(
         setupRequest(token),
       );
 
-      expect(result.uuid).toBe(preCreatedUser.uuid);
+      expect(result.uuid).toBe(accountSetup.userUuid);
       expect(userRepository.deleteBy).not.toHaveBeenCalled();
       expect(sharingRepository.getInvitesBySharedwith).not.toHaveBeenCalled();
-      expect(preCreatedUsersRepository.deleteByUuid).toHaveBeenCalledWith(
-        preCreatedUser.uuid,
+      expect(accountSetupRepository.deleteByEmail).toHaveBeenCalledWith(
+        accountSetup.email,
       );
     });
   });
 
   describe('hasPendingAccountSetup', () => {
-    it('When the email belongs to a paid pre-created user whose setup email was sent, then the setup is pending', async () => {
-      const preCreatedUser = newPreCreatedUser();
-      preCreatedUser.setupEmailSentAt = new Date();
-      preCreatedUser.status = PreCreatedUserStatus.PendingSetup;
+    it('When the setup email of a paid account was sent, then the setup is pending', async () => {
+      const accountSetup = newAccountSetup({
+        setupEmailSentAt: Time.now(),
+        status: AccountSetupStatus.PendingSetup,
+      });
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByEmail')
+        .mockResolvedValue(accountSetup);
 
       const hasPendingSetup = await userUseCases.hasPendingAccountSetup(
-        preCreatedUser.email,
+        accountSetup.email,
       );
 
       expect(hasPendingSetup).toBe(true);
     });
 
-    it('When the pre-created user started a checkout but has not paid yet, then no setup is pending', async () => {
-      const preCreatedUser = newPreCreatedUser();
-      preCreatedUser.status = PreCreatedUserStatus.AwaitingPayment;
+    it('When the checkout started but has not been paid yet, then no setup is pending', async () => {
+      const accountSetup = newAccountSetup({
+        status: AccountSetupStatus.AwaitingPayment,
+      });
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByEmail')
+        .mockResolvedValue(accountSetup);
 
       const hasPendingSetup = await userUseCases.hasPendingAccountSetup(
-        preCreatedUser.email,
+        accountSetup.email,
       );
 
       expect(hasPendingSetup).toBe(false);
     });
 
     it('When the checkout paid and the tier was already applied but the setup email has not been sent yet, then the setup is pending', async () => {
-      const preCreatedUser = newPreCreatedUser();
-      preCreatedUser.status = PreCreatedUserStatus.AwaitingPayment;
-      preCreatedUser.tierId = 'fake-tier-id';
+      const accountSetup = newAccountSetup({
+        status: AccountSetupStatus.AwaitingPayment,
+        tierId: v4(),
+      });
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByEmail')
+        .mockResolvedValue(accountSetup);
 
       const hasPendingSetup = await userUseCases.hasPendingAccountSetup(
-        preCreatedUser.email,
+        accountSetup.email,
       );
 
       expect(hasPendingSetup).toBe(true);
     });
 
     it('When the subscription was cancelled before completing the setup, then no setup is pending even if the email was sent', async () => {
-      const preCreatedUser = newPreCreatedUser();
-      preCreatedUser.setupEmailSentAt = new Date();
-      preCreatedUser.status = PreCreatedUserStatus.Cancelled;
-      preCreatedUser.tierId = 'fake-tier-id';
+      const accountSetup = newAccountSetup({
+        setupEmailSentAt: Time.now(),
+        status: AccountSetupStatus.Cancelled,
+        tierId: v4(),
+      });
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByEmail')
+        .mockResolvedValue(accountSetup);
 
       const hasPendingSetup = await userUseCases.hasPendingAccountSetup(
-        preCreatedUser.email,
+        accountSetup.email,
       );
 
       expect(hasPendingSetup).toBe(false);
     });
 
-    it('When the email belongs to a user pre-created by an invitation, then no setup is pending', async () => {
-      const preCreatedUser = newPreCreatedUser();
-      jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
-
-      const hasPendingSetup = await userUseCases.hasPendingAccountSetup(
-        preCreatedUser.email,
-      );
-
-      expect(hasPendingSetup).toBe(false);
-    });
-
-    it('When the email is not pre-created, then no setup is pending', async () => {
-      jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(null);
+    it('When the email has no account setup, then no setup is pending', async () => {
+      jest.spyOn(accountSetupRepository, 'findByEmail').mockResolvedValue(null);
 
       const hasPendingSetup =
         await userUseCases.hasPendingAccountSetup('new@internxt.com');
@@ -4788,7 +4787,6 @@ describe('User use cases', () => {
         publicKyberKey: createdUser.publicKyberKey.toString(),
         publicKey: createdUser.publicKey.toString(),
         password: createdUser.password.toString(),
-        status: null,
       });
       expect(isPreCreated).toBe(true);
     });
@@ -6198,34 +6196,33 @@ describe('User use cases', () => {
   describe('resendAccountSetupEmail', () => {
     const jwtSecret = 'account-setup-resend-test-secret';
     const originalJwtSecret = process.env.JWT_SECRET;
-    const now = new Date('2026-09-25T12:00:00.000Z');
-    const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);
-    const yesterday = new Date('2026-09-24T23:30:00.000Z');
+    const now = Time.now('2026-09-25T12:00:00.000Z');
+    const oneHourAgo = Time.dateWithTimeAdded(-1, 'hour', now);
+    const yesterday = Time.now('2026-09-24T23:30:00.000Z');
 
-    const pendingSetupUser = (resends?: {
+    const pendingAccountSetup = (resends?: {
       count: number;
       lastSentAt: Date;
-    }) => {
-      const preCreatedUser = newPreCreatedUser();
-      preCreatedUser.setupEmailSentAt = resends?.lastSentAt ?? oneHourAgo;
-      preCreatedUser.status = PreCreatedUserStatus.PendingSetup;
-      preCreatedUser.setupEmailResendCount = resends?.count ?? 0;
-      return preCreatedUser;
-    };
+    }) =>
+      newAccountSetup({
+        setupEmailSentAt: resends?.lastSentAt ?? oneHourAgo,
+        status: AccountSetupStatus.PendingSetup,
+        setupEmailResendCount: resends?.count ?? 0,
+      });
 
     const givenEmailBelongsTo = ({
       registeredUser = null,
-      preCreatedUser = null,
+      accountSetup = null,
     }: {
       registeredUser?: User | null;
-      preCreatedUser?: ReturnType<typeof newPreCreatedUser> | null;
+      accountSetup?: AccountSetup | null;
     }) => {
       jest
         .spyOn(userRepository, 'findByUsername')
         .mockResolvedValue(registeredUser);
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUsername')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByEmail')
+        .mockResolvedValue(accountSetup);
     };
 
     const sentSetupToken = (): string => {
@@ -6237,7 +6234,7 @@ describe('User use cases', () => {
 
     const storedUpdate = () => {
       const [, , update] = jest.mocked(
-        preCreatedUsersRepository.updateByUuidAndStatus,
+        accountSetupRepository.updateByUserUuidAndStatus,
       ).mock.calls[0];
       return update;
     };
@@ -6253,7 +6250,7 @@ describe('User use cases', () => {
     beforeEach(() => {
       jest.useFakeTimers({ now });
       jest
-        .spyOn(preCreatedUsersRepository, 'updateByUuidAndStatus')
+        .spyOn(accountSetupRepository, 'updateByUserUuidAndStatus')
         .mockResolvedValue(true);
     });
 
@@ -6262,14 +6259,14 @@ describe('User use cases', () => {
     });
 
     it('When the email has a paid account pending setup, then a new setup link is emailed with a token issued at the resend', async () => {
-      const preCreatedUser = pendingSetupUser();
-      givenEmailBelongsTo({ preCreatedUser });
+      const accountSetup = pendingAccountSetup();
+      givenEmailBelongsTo({ accountSetup });
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
 
       const { setupEmailSentAt } = storedUpdate();
       expect(mailerService.sendAccountSetupEmail).toHaveBeenCalledWith(
-        preCreatedUser.email,
+        accountSetup.email,
         {
           setupUrl: expect.stringContaining('/complete-account/'),
         },
@@ -6279,19 +6276,19 @@ describe('User use cases', () => {
         iat: number;
       };
       expect(decoded.payload).toEqual({
-        uuid: preCreatedUser.uuid,
+        uuid: accountSetup.userUuid,
         action: ACCOUNT_SETUP_TOKEN_ACTION,
       });
       expect(decoded.iat).toBe(Math.floor(setupEmailSentAt.getTime() / 1000));
     });
 
     it('When a token from the resend is used to complete the setup, then it is accepted, and the previous link is rejected as expired', async () => {
-      const preCreatedUser = pendingSetupUser();
-      givenEmailBelongsTo({ preCreatedUser });
+      const accountSetup = pendingAccountSetup();
+      givenEmailBelongsTo({ accountSetup });
       const previousToken = signJwt(
         {
           payload: {
-            uuid: preCreatedUser.uuid,
+            uuid: accountSetup.userUuid,
             action: ACCOUNT_SETUP_TOKEN_ACTION,
           },
           iat: Math.floor(oneHourAgo.getTime() / 1000),
@@ -6300,14 +6297,14 @@ describe('User use cases', () => {
         { expiresIn: '5d' } as any,
       );
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
       const newToken = sentSetupToken();
       const { setupEmailSentAt } = storedUpdate();
-      preCreatedUser.setupEmailSentAt = setupEmailSentAt;
+      accountSetup.setupEmailSentAt = setupEmailSentAt;
 
       jest
-        .spyOn(preCreatedUsersRepository, 'findByUuid')
-        .mockResolvedValue(preCreatedUser);
+        .spyOn(accountSetupRepository, 'findByUserUuid')
+        .mockResolvedValue(accountSetup);
       jest
         .spyOn(keyServerUseCases, 'parseKeysInput')
         .mockReturnValue({ ecc: null, kyber: null });
@@ -6323,22 +6320,22 @@ describe('User use cases', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('When the setup email is resent, then it counts towards today\'s limit together with the new link', async () => {
-      const preCreatedUser = pendingSetupUser({
+    it("When the setup email is resent, then it counts towards today's limit together with the new link", async () => {
+      const accountSetup = pendingAccountSetup({
         count: 2,
         lastSentAt: oneHourAgo,
       });
-      givenEmailBelongsTo({ preCreatedUser });
+      givenEmailBelongsTo({ accountSetup });
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
 
       expect(
-        preCreatedUsersRepository.updateByUuidAndStatus,
+        accountSetupRepository.updateByUserUuidAndStatus,
       ).toHaveBeenCalledWith(
-        preCreatedUser.uuid,
-        PreCreatedUserStatus.PendingSetup,
+        accountSetup.userUuid,
+        AccountSetupStatus.PendingSetup,
         {
-          status: PreCreatedUserStatus.PendingSetup,
+          status: AccountSetupStatus.PendingSetup,
           setupEmailSentAt: now,
           setupEmailResendCount: 3,
         },
@@ -6346,13 +6343,13 @@ describe('User use cases', () => {
     });
 
     it('When the last email was sent on a previous day, then the daily count starts again', async () => {
-      const preCreatedUser = pendingSetupUser({
+      const accountSetup = pendingAccountSetup({
         count: 5,
         lastSentAt: yesterday,
       });
-      givenEmailBelongsTo({ preCreatedUser });
+      givenEmailBelongsTo({ accountSetup });
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
 
       expect(mailerService.sendAccountSetupEmail).toHaveBeenCalledTimes(1);
       expect(storedUpdate()).toMatchObject({
@@ -6361,40 +6358,40 @@ describe('User use cases', () => {
     });
 
     it('When the daily limit of resends is reached, then no email is sent and the current link keeps working', async () => {
-      const preCreatedUser = pendingSetupUser({
+      const accountSetup = pendingAccountSetup({
         count: 5,
         lastSentAt: oneHourAgo,
       });
-      givenEmailBelongsTo({ preCreatedUser });
+      givenEmailBelongsTo({ accountSetup });
 
       await expect(
-        userUseCases.resendAccountSetupEmail(preCreatedUser.email),
+        userUseCases.resendAccountSetupEmail(accountSetup.email),
       ).resolves.toBeUndefined();
 
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
       expect(
-        preCreatedUsersRepository.updateByUuidAndStatus,
+        accountSetupRepository.updateByUserUuidAndStatus,
       ).not.toHaveBeenCalled();
     });
 
     it('When the email cannot be sent, then the current link keeps working and the resend is not counted', async () => {
-      const preCreatedUser = pendingSetupUser({
+      const accountSetup = pendingAccountSetup({
         count: 1,
         lastSentAt: oneHourAgo,
       });
-      givenEmailBelongsTo({ preCreatedUser });
+      givenEmailBelongsTo({ accountSetup });
       jest
         .spyOn(mailerService, 'sendAccountSetupEmail')
         .mockRejectedValue(new Error('Email provider unavailable'));
 
       await expect(
-        userUseCases.resendAccountSetupEmail(preCreatedUser.email),
+        userUseCases.resendAccountSetupEmail(accountSetup.email),
       ).rejects.toThrow('Email provider unavailable');
 
-      expect(preCreatedUsersRepository.updateByUuid).toHaveBeenCalledWith(
-        preCreatedUser.uuid,
+      expect(accountSetupRepository.updateByUserUuid).toHaveBeenCalledWith(
+        accountSetup.userUuid,
         {
-          status: PreCreatedUserStatus.PendingSetup,
+          status: AccountSetupStatus.PendingSetup,
           setupEmailSentAt: oneHourAgo,
           setupEmailResendCount: 1,
         },
@@ -6402,45 +6399,45 @@ describe('User use cases', () => {
     });
 
     it('When the buyer paid but the first setup email failed, then it is sent and the account becomes pending setup so the new link completes it', async () => {
-      const preCreatedUser = pendingSetupUser();
-      preCreatedUser.status = PreCreatedUserStatus.AwaitingPayment;
-      preCreatedUser.tierId = v4();
-      givenEmailBelongsTo({ preCreatedUser });
+      const accountSetup = pendingAccountSetup();
+      accountSetup.status = AccountSetupStatus.AwaitingPayment;
+      accountSetup.tierId = v4();
+      givenEmailBelongsTo({ accountSetup });
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
 
       expect(mailerService.sendAccountSetupEmail).toHaveBeenCalledTimes(1);
       expect(
-        preCreatedUsersRepository.updateByUuidAndStatus,
+        accountSetupRepository.updateByUserUuidAndStatus,
       ).toHaveBeenCalledWith(
-        preCreatedUser.uuid,
-        PreCreatedUserStatus.AwaitingPayment,
-        expect.objectContaining({ status: PreCreatedUserStatus.PendingSetup }),
+        accountSetup.userUuid,
+        AccountSetupStatus.AwaitingPayment,
+        expect.objectContaining({ status: AccountSetupStatus.PendingSetup }),
       );
     });
 
     it('When the buyer started a checkout but has not paid, then no setup email is sent', async () => {
-      const preCreatedUser = pendingSetupUser();
-      preCreatedUser.status = PreCreatedUserStatus.AwaitingPayment;
-      preCreatedUser.tierId = null;
-      givenEmailBelongsTo({ preCreatedUser });
+      const accountSetup = pendingAccountSetup();
+      accountSetup.status = AccountSetupStatus.AwaitingPayment;
+      accountSetup.tierId = null;
+      givenEmailBelongsTo({ accountSetup });
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
 
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
       expect(
-        preCreatedUsersRepository.updateByUuidAndStatus,
+        accountSetupRepository.updateByUserUuidAndStatus,
       ).not.toHaveBeenCalled();
     });
 
     it('When the status changes at the same time, for example to cancelled, then nothing is sent', async () => {
-      const preCreatedUser = pendingSetupUser();
-      givenEmailBelongsTo({ preCreatedUser });
+      const accountSetup = pendingAccountSetup();
+      givenEmailBelongsTo({ accountSetup });
       jest
-        .spyOn(preCreatedUsersRepository, 'updateByUuidAndStatus')
+        .spyOn(accountSetupRepository, 'updateByUserUuidAndStatus')
         .mockResolvedValue(false);
 
-      await userUseCases.resendAccountSetupEmail(preCreatedUser.email);
+      await userUseCases.resendAccountSetupEmail(accountSetup.email);
 
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
     });
@@ -6448,7 +6445,7 @@ describe('User use cases', () => {
     it('When the email belongs to a registered user, then no setup email is sent', async () => {
       givenEmailBelongsTo({
         registeredUser: newUser(),
-        preCreatedUser: pendingSetupUser(),
+        accountSetup: pendingAccountSetup(),
       });
 
       await expect(
@@ -6468,20 +6465,10 @@ describe('User use cases', () => {
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
     });
 
-    it('When the email was only invited to a shared item or workspace, then no setup email is sent', async () => {
-      givenEmailBelongsTo({ preCreatedUser: newPreCreatedUser() });
-
-      await expect(
-        userUseCases.resendAccountSetupEmail('invited@internxt.com'),
-      ).resolves.toBeUndefined();
-
-      expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
-    });
-
     it('When the subscription was cancelled before completing the setup, then no setup email is sent', async () => {
-      const cancelledUser = pendingSetupUser();
-      cancelledUser.status = PreCreatedUserStatus.Cancelled;
-      givenEmailBelongsTo({ preCreatedUser: cancelledUser });
+      const cancelledUser = pendingAccountSetup();
+      cancelledUser.status = AccountSetupStatus.Cancelled;
+      givenEmailBelongsTo({ accountSetup: cancelledUser });
 
       await expect(
         userUseCases.resendAccountSetupEmail(cancelledUser.email),
@@ -6489,7 +6476,7 @@ describe('User use cases', () => {
 
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
       expect(
-        preCreatedUsersRepository.updateByUuidAndStatus,
+        accountSetupRepository.updateByUserUuidAndStatus,
       ).not.toHaveBeenCalled();
     });
   });

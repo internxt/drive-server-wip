@@ -25,7 +25,7 @@ import { GetPreCreatedUserDto } from './dto/get-pre-created-user.dto';
 import { UpdatePreCreatedUserDto } from './dto/update-pre-created-user.dto';
 import { SendAccountSetupEmailDto } from './dto/send-account-setup-email.dto';
 import { SetupAccountUseCase } from '../user/setup-account.usecase';
-import { PreCreatedUserStatus } from '../user/pre-created-users.attributes';
+import { AccountSetupStatus } from '../user/account-setup.attributes';
 
 const toValidatedBody = async <T extends object>(
   cls: new () => T,
@@ -358,7 +358,7 @@ describe('Gateway Controller', () => {
     it('When the user is pre-created, then its uuid and status are returned', async () => {
       const response = {
         uuid: v4(),
-        status: PreCreatedUserStatus.AwaitingPayment,
+        status: AccountSetupStatus.AwaitingPayment,
       };
       setupAccountUseCase.getOrCreate.mockResolvedValueOnce(response);
 
@@ -428,7 +428,7 @@ describe('Gateway Controller', () => {
     it('When the email is pre-created, then its uuid and status are returned', async () => {
       const response = {
         uuid: v4(),
-        status: PreCreatedUserStatus.PendingSetup,
+        status: AccountSetupStatus.PendingSetup,
       };
       setupAccountUseCase.get.mockResolvedValueOnce(response);
 
@@ -535,7 +535,7 @@ describe('Gateway Controller', () => {
       it('When only the status is sent along with the uuid, then the request is accepted', async () => {
         const { errors } = await toValidatedBody(UpdatePreCreatedUserDto, {
           uuid,
-          status: PreCreatedUserStatus.PendingSetup,
+          status: AccountSetupStatus.PendingSetup,
         });
 
         expect(errors).toEqual([]);

@@ -24,7 +24,7 @@ import {
 } from '../../../test/helpers/gateway.helper';
 import { CaptchaService } from '../../externals/captcha/captcha.service';
 import { MailerService } from '../../externals/mailer/mailer.service';
-import { PreCreatedUserModel } from './pre-created-users.model';
+import { AccountSetupModel } from './account-setup.model';
 
 describe('User Registration E2E', () => {
   let app: NestExpressApplication;
@@ -36,6 +36,7 @@ describe('User Registration E2E', () => {
   let featureLimitsRepository: SequelizeFeatureLimitsRepository;
   let cryptoService: CryptoService;
   let createdUserIds: number[] = [];
+  let reservedEmails: string[] = [];
   const mailer = createMock<MailerService>();
   const captcha = createMock<CaptchaService>({
     verifyCaptcha: jest.fn().mockResolvedValue(true),
@@ -67,6 +68,15 @@ describe('User Registration E2E', () => {
   });
 
   afterEach(async () => {
+    const accountsOfReservedEmails = await userModel.findAll({
+      where: { email: reservedEmails },
+    });
+    createdUserIds.push(...accountsOfReservedEmails.map(({ id }) => id));
+    await app
+      .get(getModelToken(AccountSetupModel))
+      .destroy({ where: { email: reservedEmails } });
+    reservedEmails = [];
+
     for (const userId of createdUserIds) {
       await userModel.update({ rootFolderId: null }, { where: { id: userId } });
       await keyServerModel.destroy({ where: { userId } });
@@ -369,19 +379,6 @@ describe('User Registration E2E', () => {
   });
 
   describe('POST /users/pre-created-users/complete-setup', () => {
-    let reservedEmails: string[] = [];
-
-    afterEach(async () => {
-      const accounts = await userModel.findAll({
-        where: { email: reservedEmails },
-      });
-      createdUserIds.push(...accounts.map(({ id }) => id));
-      await app
-        .get(getModelToken(PreCreatedUserModel))
-        .destroy({ where: { username: reservedEmails } });
-      reservedEmails = [];
-    });
-
     it('When the user follows the setup email link, then the account is created with the reserved uuid and the assigned plan', async () => {
       const { email, ...registrationData } = encryptRegistrationData(
         await generateValidRegistrationData(),
@@ -409,6 +406,30 @@ describe('User Registration E2E', () => {
       expect(account.email).toBe(email);
       expect(account.tierId).toBe(paidTier.id);
       expect(account.emailVerified).toBe(true);
+    });
+  });
+
+  describe('POST /gateway/users/:uuid/setup-email', () => {
+    it('When the buyer signed up before paying, then no setup email is sent after the payment', async () => {
+      const registrationData = encryptRegistrationData(
+        await generateValidRegistrationData(),
+      );
+      reservedEmails.push(registrationData.email);
+      const gateway = gatewayClient(app);
+      const {
+        body: { uuid },
+      } = await gateway
+        .reserveAccount(registrationData.email)
+        .expect(HttpStatus.OK);
+      await registerUser(registrationData).expect(HttpStatus.CREATED);
+
+      const response = await gateway.sendSetupEmail(uuid);
+
+      expect(response.status).toBe(HttpStatus.NO_CONTENT);
+      expect(mailer.sendAccountSetupEmail).not.toHaveBeenCalledWith(
+        registrationData.email,
+        expect.anything(),
+      );
     });
   });
 

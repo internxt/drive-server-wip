@@ -49,13 +49,12 @@ import { FileUseCases } from '../file/file.usecase';
 import { SequelizeKeyServerRepository } from '../keyserver/key-server.repository';
 import { AvatarService } from '../../externals/avatar/avatar.service';
 import { SequelizePreCreatedUsersRepository } from './pre-created-users.repository';
+import { SequelizeAccountSetupRepository } from './account-setup.repository';
+import { AccountSetupStatus } from './account-setup.attributes';
 import { type PreCreateUserDto } from './dto/pre-create-user.dto';
 import { type CompleteAccountSetupDto } from './dto/complete-account-setup.dto';
 import { aes } from '@internxt/lib';
-import {
-  PreCreatedUserStatus,
-  type PreCreatedUserAttributes,
-} from './pre-created-users.attributes';
+import { type PreCreatedUserAttributes } from './pre-created-users.attributes';
 import { type PreCreatedUser } from './pre-created-user.domain';
 import { SequelizeSharingRepository } from '../sharing/sharing.repository';
 import { SequelizeAttemptChangeEmailRepository } from './attempt-change-email.repository';
@@ -154,9 +153,12 @@ type NewUser = Pick<
 
 @Injectable()
 export class UserUseCases {
+  private readonly logger = new Logger(UserUseCases.name);
+
   constructor(
     private readonly userRepository: SequelizeUserRepository,
     private readonly preCreatedUserRepository: SequelizePreCreatedUsersRepository,
+    private readonly accountSetupRepository: SequelizeAccountSetupRepository,
     private readonly sharedWorkspaceRepository: SequelizeSharedWorkspaceRepository,
     private readonly referralsRepository: SequelizeReferralRepository,
     private readonly userReferralsRepository: SequelizeUserReferralsRepository,
@@ -210,13 +212,10 @@ export class UserUseCases {
     return this.preCreatedUserRepository.findByUsername(email);
   }
 
-  async hasPendingAccountSetup(
-    email: PreCreatedUserAttributes['email'],
-  ): Promise<boolean> {
-    const preCreatedUser =
-      await this.preCreatedUserRepository.findByUsername(email);
+  async hasPendingAccountSetup(email: User['email']): Promise<boolean> {
+    const accountSetup = await this.accountSetupRepository.findByEmail(email);
 
-    return preCreatedUser?.hasPendingAccountSetup() ?? false;
+    return accountSetup?.hasPendingAccountSetup() ?? false;
   }
 
   findByUuids(uuids: User['uuid'][]): Promise<User[]> {
@@ -292,60 +291,62 @@ export class UserUseCases {
     };
   }
 
-  async resendAccountSetupEmail(
-    email: PreCreatedUserAttributes['email'],
-  ): Promise<void> {
+  async resendAccountSetupEmail(email: User['email']): Promise<void> {
     const registeredUser = await this.userRepository.findByUsername(email);
     if (registeredUser) {
       return;
     }
 
-    const preCreatedUser =
-      await this.preCreatedUserRepository.findByUsername(email);
-    if (!preCreatedUser?.hasPendingAccountSetup()) {
+    const accountSetup = await this.accountSetupRepository.findByEmail(email);
+    if (!accountSetup?.hasPendingAccountSetup()) {
       return;
     }
 
-    const sentAt = new Date();
-    const lastSentAt = preCreatedUser.setupEmailSentAt;
+    const sentAt = Time.now();
+    const lastSentAt = accountSetup.setupEmailSentAt;
     const resendsToday =
       lastSentAt && Time.isToday(lastSentAt)
-        ? preCreatedUser.setupEmailResendCount
+        ? accountSetup.setupEmailResendCount
         : 0;
 
     if (resendsToday >= ACCOUNT_SETUP_EMAIL_RESENDS_PER_DAY) {
-      Logger.warn(
-        `[ACCOUNT_SETUP/RESEND] Daily limit reached for pre-created user ${preCreatedUser.uuid}`,
+      this.logger.warn(
+        { userUuid: accountSetup.userUuid },
+        '[ACCOUNT_SETUP/RESEND] Daily limit reached',
       );
       return;
     }
 
-    const isClaimed = await this.preCreatedUserRepository.updateByUuidAndStatus(
-      preCreatedUser.uuid,
-      preCreatedUser.status,
-      {
-        status: PreCreatedUserStatus.PendingSetup,
-        setupEmailSentAt: sentAt,
-        setupEmailResendCount: resendsToday + 1,
-      },
-    );
+    const isClaimed =
+      await this.accountSetupRepository.updateByUserUuidAndStatus(
+        accountSetup.userUuid,
+        accountSetup.status,
+        {
+          status: AccountSetupStatus.PendingSetup,
+          setupEmailSentAt: sentAt,
+          setupEmailResendCount: resendsToday + 1,
+        },
+      );
 
     if (!isClaimed) {
       return;
     }
 
-    const { setupUrl } = buildAccountSetupUrl(preCreatedUser.uuid, sentAt);
+    const { setupUrl } = buildAccountSetupUrl(accountSetup.userUuid, sentAt);
 
     try {
-      await this.mailerService.sendAccountSetupEmail(preCreatedUser.email, {
+      await this.mailerService.sendAccountSetupEmail(accountSetup.email, {
         setupUrl,
       });
     } catch (error) {
-      await this.preCreatedUserRepository.updateByUuid(preCreatedUser.uuid, {
-        status: preCreatedUser.status,
-        setupEmailSentAt: preCreatedUser.setupEmailSentAt,
-        setupEmailResendCount: preCreatedUser.setupEmailResendCount,
-      });
+      await this.accountSetupRepository.updateByUserUuid(
+        accountSetup.userUuid,
+        {
+          status: accountSetup.status,
+          setupEmailSentAt: accountSetup.setupEmailSentAt,
+          setupEmailResendCount: accountSetup.setupEmailResendCount,
+        },
+      );
 
       throw error;
     }
@@ -580,6 +581,8 @@ export class UserUseCases {
         '3d',
       );
 
+      await this.accountSetupRepository.deleteByEmail(email);
+
       return {
         token,
         newToken,
@@ -660,22 +663,18 @@ export class UserUseCases {
 
   async completeAccountSetup({ token, ...setup }: CompleteAccountSetupDto) {
     const { uuid, issuedAt } = this.decodeAccountSetupToken(token);
-    const preCreatedUser = await this.preCreatedUserRepository.findByUuid(uuid);
+    const accountSetup = await this.accountSetupRepository.findByUserUuid(uuid);
 
-    if (!preCreatedUser) {
+    if (!accountSetup?.isPendingSetup()) {
       throw new ForbiddenException('Invalid token');
     }
 
-    if (preCreatedUser.status !== PreCreatedUserStatus.PendingSetup) {
-      throw new ForbiddenException('Invalid token');
-    }
-
-    if (!preCreatedUser.setupEmailSentAt) {
+    if (!accountSetup.setupEmailSentAt) {
       throw new ForbiddenException('Invalid token');
     }
 
     const lastSentAt = Math.floor(
-      preCreatedUser.setupEmailSentAt.getTime() / 1000,
+      accountSetup.setupEmailSentAt.getTime() / 1000,
     );
 
     if (issuedAt < lastSentAt) {
@@ -694,8 +693,8 @@ export class UserUseCases {
 
     const createdUser = await this.createUser({
       ...setup,
-      email: preCreatedUser.email,
-      tierId: preCreatedUser.tierId ?? undefined,
+      email: accountSetup.email,
+      tierId: accountSetup.tierId ?? undefined,
       emailVerified: true,
     });
 
@@ -704,37 +703,33 @@ export class UserUseCases {
       { ecc, kyber },
     );
 
-    await this.movePreCreatedUserToCreatedUser(
-      preCreatedUser,
-      createdUser.uuid,
-      keys,
-    );
+    await this.handOverInvitations(accountSetup.email, createdUser.uuid, keys);
 
     return { ...createdUser, keys };
   }
 
-  private async movePreCreatedUserToCreatedUser(
-    preCreatedUser: PreCreatedUser,
+  private async handOverInvitations(
+    email: User['email'],
     createdUserUuid: User['uuid'],
     keys: Awaited<ReturnType<KeyServerUseCases['addKeysToUser']>>,
   ): Promise<void> {
-    if (keys.ecc) {
-      try {
-        await this.replacePreCreatedUser(
-          preCreatedUser.email,
-          createdUserUuid,
-          keys.ecc.publicKey,
-          keys.kyber?.publicKey,
-        );
-        return;
-      } catch (error) {
-        Logger.error(
-          `[ACCOUNT_SETUP/COMPLETE] Could not move the invitations of pre-created user ${preCreatedUser.uuid}: ${(error as Error).message}`,
-        );
-      }
+    if (!keys.ecc) {
+      return;
     }
 
-    await this.preCreatedUserRepository.deleteByUuid(preCreatedUser.uuid);
+    try {
+      await this.replacePreCreatedUser(
+        email,
+        createdUserUuid,
+        keys.ecc.publicKey,
+        keys.kyber?.publicKey,
+      );
+    } catch (error) {
+      this.logger.error(
+        { userUuid: createdUserUuid, err: error },
+        '[ACCOUNT_SETUP/COMPLETE] Could not hand over the pending invitations',
+      );
+    }
   }
 
   async replacePreCreatedUser(
@@ -874,11 +869,7 @@ export class UserUseCases {
     return !!invite?.isSharedWith(preCreatedUser) && !invite.isExpired();
   }
 
-  async preCreateUser(
-    newUser: PreCreateUserDto,
-    uuid: PreCreatedUserAttributes['uuid'] = v4(),
-    status?: PreCreatedUserStatus,
-  ): Promise<
+  async preCreateUser(newUser: PreCreateUserDto): Promise<
     [
       {
         id: number;
@@ -888,7 +879,6 @@ export class UserUseCases {
         publicKyberKey: string;
         publicKey: string;
         password: string;
-        status?: PreCreatedUserStatus;
       },
       boolean,
     ]
@@ -943,7 +933,7 @@ export class UserUseCases {
 
     const user = await this.preCreatedUserRepository.create({
       email,
-      uuid,
+      uuid: v4(),
       password: hashObj.hash,
       hKey: Buffer.from(hashObj.salt),
       username: email,
@@ -954,7 +944,6 @@ export class UserUseCases {
       publicKyberKey: publicKyberKeyBase64,
       revocationKey: revocationCertificate,
       encryptVersion: UserKeysEncryptVersions.Ecc,
-      status,
     });
 
     return [
@@ -963,7 +952,6 @@ export class UserUseCases {
         publicKyberKey: user.publicKyberKey.toString(),
         publicKey: user.publicKey.toString(),
         password: user.password.toString(),
-        status: user.status,
       },
       true,
     ];
