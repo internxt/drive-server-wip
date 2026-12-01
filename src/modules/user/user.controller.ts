@@ -147,7 +147,7 @@ export class UserController {
 
       const response = await this.userUseCases.createUser(createUserDto);
 
-      await this.userUseCases.detachPreCreatedUserFromAccount(
+      await this.userUseCases.detachPreCreatedUserUuidFromUser(
         response.user.email,
         response.user.uuid,
       );
@@ -314,7 +314,7 @@ export class UserController {
         emailVerified,
       });
 
-      await this.userUseCases.detachPreCreatedUserFromAccount(
+      await this.userUseCases.detachPreCreatedUserUuidFromUser(
         userCreated.user.email,
         userCreated.user.uuid,
       );
@@ -336,7 +336,10 @@ export class UserController {
         },
       );
 
-      if (emailVerified && keys.ecc?.publicKey && keys.ecc?.privateKey) {
+      const canHandOverInvitations =
+        emailVerified && keys.ecc?.publicKey && keys.ecc?.privateKey;
+
+      if (canHandOverInvitations) {
         await this.userUseCases.replacePreCreatedUser(
           userCreated.user.email,
           userCreated.user.uuid,

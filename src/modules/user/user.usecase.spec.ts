@@ -4229,7 +4229,7 @@ describe('User use cases', () => {
     });
   });
 
-  describe('detachPreCreatedUserFromAccount', () => {
+  describe('detachPreCreatedUserUuidFromUser', () => {
     it('When the pre-created user has the uuid of the new account, then it keeps only its invitations, under another uuid', async () => {
       const preCreatedUser = newPreCreatedUser();
       jest
@@ -4245,7 +4245,7 @@ describe('User use cases', () => {
         .spyOn(preCreatedUsersRepository, 'updateByUuid')
         .mockResolvedValue(undefined);
 
-      await userUseCases.detachPreCreatedUserFromAccount(
+      await userUseCases.detachPreCreatedUserUuidFromUser(
         preCreatedUser.email,
         preCreatedUser.uuid,
       );
@@ -4276,7 +4276,7 @@ describe('User use cases', () => {
       jest.spyOn(preCreatedUsersRepository, 'updateByUuid');
       jest.spyOn(sharingRepository, 'updateAllUserSharedWith');
 
-      await userUseCases.detachPreCreatedUserFromAccount(
+      await userUseCases.detachPreCreatedUserUuidFromUser(
         preCreatedUser.email,
         v4(),
       );
@@ -4291,7 +4291,7 @@ describe('User use cases', () => {
         .mockResolvedValue(null);
       jest.spyOn(preCreatedUsersRepository, 'updateByUuid');
 
-      await userUseCases.detachPreCreatedUserFromAccount(
+      await userUseCases.detachPreCreatedUserUuidFromUser(
         'someone@internxt.com',
         v4(),
       );

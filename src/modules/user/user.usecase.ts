@@ -738,29 +738,30 @@ export class UserUseCases {
   }
 
   // TODO: remove once pre-created users and users never share the same uuid
-  async detachPreCreatedUserFromAccount(
+  // Invitations are looked up by uuid, so the account would see them before verifying the email.
+  async detachPreCreatedUserUuidFromUser(
     email: User['email'],
-    accountUuid: User['uuid'],
+    user: User['uuid'],
   ): Promise<void> {
     const preCreatedUser =
       await this.preCreatedUserRepository.findByUsername(email);
 
-    if (preCreatedUser?.uuid !== accountUuid) {
+    if (preCreatedUser?.uuid !== user) {
       return;
     }
 
     const newUuid = v4();
 
-    await this.preCreatedUserRepository.updateByUuid(accountUuid, {
+    await this.preCreatedUserRepository.updateByUuid(user, {
       uuid: newUuid,
       status: null,
       tierId: null,
     });
-    await this.sharingRepository.updateAllUserSharedWith(accountUuid, {
+    await this.sharingRepository.updateAllUserSharedWith(user, {
       sharedWith: newUuid,
     });
     await this.workspaceRepository.updateInvitesBy(
-      { invitedUser: accountUuid },
+      { invitedUser: user },
       { invitedUser: newUuid },
     );
   }
