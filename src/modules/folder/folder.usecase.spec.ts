@@ -25,6 +25,10 @@ import {
   newWorkspace,
 } from '../../../test/fixtures';
 import { CalculateFolderSizeTimeoutException } from './exception/calculate-folder-size-timeout.exception';
+import {
+  FOLDER_MOVE_INTO_ITSELF,
+  FolderMoveIntoItselfException,
+} from './exception/folder-move-into-itself.exception';
 import { SharingService } from '../sharing/sharing.service';
 import { type UpdateFolderMetaDto } from './dto/update-folder-meta.dto';
 import { FileStatus } from '../file/file.domain';
@@ -752,6 +756,74 @@ describe('FolderUseCases', () => {
     const folder = newFolder({ attributes: { userId: userMocked.id } });
     const destinationFolder = newFolder({
       attributes: { userId: userMocked.id },
+    });
+
+    beforeEach(() => {
+      jest.spyOn(folderRepository, 'isDescendantOf').mockResolvedValue(false);
+    });
+
+    it('When folder is moved into itself, then it is rejected', async () => {
+      const parentFolder = newFolder({ attributes: { userId: userMocked.id } });
+      jest.spyOn(folderRepository, 'findOne').mockResolvedValueOnce(folder);
+      jest
+        .spyOn(folderRepository, 'findOne')
+        .mockResolvedValueOnce(parentFolder);
+      jest.spyOn(service, 'getFolderByUuid').mockResolvedValueOnce(folder);
+
+      const move = service.moveFolder(userMocked, folder.uuid, {
+        destinationFolder: folder.uuid,
+      });
+
+      await expect(move).rejects.toMatchObject({
+        response: { errorCode: FOLDER_MOVE_INTO_ITSELF },
+      });
+      expect(folderRepository.isDescendantOf).not.toHaveBeenCalled();
+      expect(folderRepository.updateByFolderId).not.toHaveBeenCalled();
+    });
+
+    it('When folder is moved into one of its direct subfolders, then it is rejected', async () => {
+      const parentFolder = newFolder({ attributes: { userId: userMocked.id } });
+      const subfolder = newFolder({
+        attributes: { userId: userMocked.id, parentUuid: folder.uuid },
+      });
+      jest.spyOn(folderRepository, 'findOne').mockResolvedValueOnce(folder);
+      jest
+        .spyOn(folderRepository, 'findOne')
+        .mockResolvedValueOnce(parentFolder);
+      jest.spyOn(service, 'getFolderByUuid').mockResolvedValueOnce(subfolder);
+
+      const move = service.moveFolder(userMocked, folder.uuid, {
+        destinationFolder: subfolder.uuid,
+      });
+
+      await expect(move).rejects.toThrow(FolderMoveIntoItselfException);
+      expect(folderRepository.isDescendantOf).not.toHaveBeenCalled();
+      expect(folderRepository.updateByFolderId).not.toHaveBeenCalled();
+    });
+
+    it('When folder is moved into one of its nested subfolders, then it is rejected', async () => {
+      const parentFolder = newFolder({ attributes: { userId: userMocked.id } });
+      jest.spyOn(folderRepository, 'findOne').mockResolvedValueOnce(folder);
+      jest
+        .spyOn(folderRepository, 'findOne')
+        .mockResolvedValueOnce(parentFolder);
+      jest
+        .spyOn(service, 'getFolderByUuid')
+        .mockResolvedValueOnce(destinationFolder);
+      jest
+        .spyOn(folderRepository, 'isDescendantOf')
+        .mockResolvedValueOnce(true);
+
+      const move = service.moveFolder(userMocked, folder.uuid, {
+        destinationFolder: destinationFolder.uuid,
+      });
+
+      await expect(move).rejects.toThrow(FolderMoveIntoItselfException);
+      expect(folderRepository.isDescendantOf).toHaveBeenCalledWith(
+        destinationFolder.uuid,
+        folder.uuid,
+      );
+      expect(folderRepository.updateByFolderId).not.toHaveBeenCalled();
     });
 
     it('When folder is moved, then the folder is returned with its updated properties', async () => {
