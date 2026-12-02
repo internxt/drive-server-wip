@@ -563,6 +563,68 @@ describe('Sharing Use Cases', () => {
     });
   });
 
+  describe('isItemInsideSharedFolder', () => {
+    const sharedRootFolder = newFolder();
+
+    it('When the item is a folder, then it should check that folder against the shared folder', async () => {
+      const folder = newFolder();
+      folderUseCases.isFolderInside.mockResolvedValue(true);
+
+      const result = await sharingService.isItemInsideSharedFolder(
+        { itemId: folder.uuid, itemType: 'folder' },
+        sharedRootFolder.uuid,
+      );
+
+      expect(result).toBe(true);
+      expect(folderUseCases.isFolderInside).toHaveBeenCalledWith(
+        folder.uuid,
+        sharedRootFolder.uuid,
+      );
+    });
+
+    it('When the item is a file, then it should check the folder that contains it', async () => {
+      const file = newFile();
+      fileRepository.findOneBy.mockResolvedValue(file);
+      folderUseCases.isFolderInside.mockResolvedValue(false);
+
+      const result = await sharingService.isItemInsideSharedFolder(
+        { itemId: file.uuid, itemType: 'file' },
+        sharedRootFolder.uuid,
+      );
+
+      expect(result).toBe(false);
+      expect(fileRepository.findOneBy).toHaveBeenCalledWith({
+        uuid: file.uuid,
+      });
+      expect(folderUseCases.isFolderInside).toHaveBeenCalledWith(
+        file.folderUuid,
+        sharedRootFolder.uuid,
+      );
+    });
+
+    it('When the file does not exist, then it should return false', async () => {
+      fileRepository.findOneBy.mockResolvedValue(null);
+
+      const result = await sharingService.isItemInsideSharedFolder(
+        { itemId: v4(), itemType: 'file' },
+        sharedRootFolder.uuid,
+      );
+
+      expect(result).toBe(false);
+      expect(folderUseCases.isFolderInside).not.toHaveBeenCalled();
+    });
+
+    it('When the item type is unknown, then it should return false', async () => {
+      const result = await sharingService.isItemInsideSharedFolder(
+        { itemId: v4(), itemType: 'workspace' as 'file' },
+        sharedRootFolder.uuid,
+      );
+
+      expect(result).toBe(false);
+      expect(folderUseCases.isFolderInside).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createSharing', () => {
     const sharing = newSharing();
     const roleId = v4();

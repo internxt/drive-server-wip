@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
+import { isUUID } from 'class-validator';
 import { type User } from '../../user/user.domain';
 import { UserUseCases } from '../../user/user.usecase';
 import { verifyWithDefaultSecret } from '../../../lib/jwt';
@@ -59,8 +60,7 @@ export class SharingPermissionsGuard implements CanActivate {
     const { action } = permissionsOptions;
 
     const decoded = verifyWithDefaultSecret(resourcesToken) as
-      | SharingAccessTokenData
-      | string;
+      SharingAccessTokenData | string;
 
     if (typeof decoded === 'string') {
       throw new ForbiddenException('Invalid token');
@@ -101,6 +101,18 @@ export class SharingPermissionsGuard implements CanActivate {
 
     if (!isRootToken && !decoded.owner?.uuid) {
       throw new ForbiddenException('Owner is required');
+    }
+
+    const isRequestedItemInScope =
+      isRootToken ||
+      (await this.isRequestedItemInsideSharedFolder(
+        request,
+        context,
+        sharedItemId,
+      ));
+
+    if (!isRequestedItemInScope) {
+      throw new ForbiddenException('You cannot access this resource');
     }
 
     const resourceOwner = isRootToken
@@ -157,6 +169,27 @@ export class SharingPermissionsGuard implements CanActivate {
       );
 
     return userIsAllowedToPerfomAction;
+  }
+
+  async isRequestedItemInsideSharedFolder(
+    request: Request,
+    context: ExecutionContext,
+    sharedRootFolderId: Folder['uuid'],
+  ): Promise<boolean> {
+    const { itemId, itemUuid, itemType } = this.getSharedDataFromRequest(
+      request,
+      context,
+    );
+    const requestedItemId = itemId ?? itemUuid;
+
+    if (!isUUID(requestedItemId) || !itemType) {
+      return false;
+    }
+
+    return this.sharingUseCases.isItemInsideSharedFolder(
+      { itemId: requestedItemId, itemType },
+      sharedRootFolderId,
+    );
   }
 
   async getOwnerByItemUuid(itemUuid: string) {

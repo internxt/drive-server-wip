@@ -32,6 +32,7 @@ import { type SharingAccessTokenData } from './sharings-token.interface';
 jest.mock('../../../lib/jwt');
 
 const user = newUser();
+const requestedItemUuid = v4();
 
 describe('SharingPermissionsGuard', () => {
   let guard: SharingPermissionsGuard;
@@ -45,6 +46,7 @@ describe('SharingPermissionsGuard', () => {
     userUseCases = createMock<UserUseCases>();
     sharingUseCases = createMock<SharingService>();
     workspaceUseCases = createMock<WorkspacesUsecases>();
+    sharingUseCases.isItemInsideSharedFolder.mockResolvedValue(true);
     guard = new SharingPermissionsGuard(
       reflector,
       userUseCases,
@@ -95,7 +97,7 @@ describe('SharingPermissionsGuard', () => {
     jest.spyOn(reflector, 'get').mockReturnValue({ action: 'some-action' });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
     (verifyWithDefaultSecret as jest.Mock).mockReturnValue(decoded);
     jest
@@ -124,7 +126,7 @@ describe('SharingPermissionsGuard', () => {
     jest.spyOn(reflector, 'get').mockReturnValue({ action: 'some-action' });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
     (verifyWithDefaultSecret as jest.Mock).mockReturnValue(decoded);
 
@@ -145,7 +147,7 @@ describe('SharingPermissionsGuard', () => {
     });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
 
     (verifyWithDefaultSecret as jest.Mock).mockImplementation(() => ({
@@ -175,7 +177,7 @@ describe('SharingPermissionsGuard', () => {
     });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
 
     (verifyWithDefaultSecret as jest.Mock).mockImplementation(() => ({
@@ -205,7 +207,7 @@ describe('SharingPermissionsGuard', () => {
     });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
 
     (verifyWithDefaultSecret as jest.Mock).mockImplementation(() => ({
@@ -236,7 +238,7 @@ describe('SharingPermissionsGuard', () => {
     });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
 
     (verifyWithDefaultSecret as jest.Mock).mockImplementation(() => ({
@@ -264,7 +266,7 @@ describe('SharingPermissionsGuard', () => {
     });
     jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
       itemType: 'file',
-      itemUuid: 'item-uuid',
+      itemUuid: requestedItemUuid,
     });
 
     (verifyWithDefaultSecret as jest.Mock).mockImplementation(() => ({
@@ -380,6 +382,125 @@ describe('SharingPermissionsGuard', () => {
         action,
         SharedWithType.Individual,
       );
+    });
+  });
+
+  describe('When the request uses a shared folder navigation token', () => {
+    const owner = newUser();
+    const sharedRootFolder = newFolder();
+    const navigationToken = {
+      sharedRootFolderId: sharedRootFolder.uuid,
+      sharedWithType: SharedWithType.Individual,
+      owner: { uuid: owner.uuid },
+    } as SharingAccessTokenData;
+
+    const givenARequestFor = (requestedItem: Record<string, unknown>) => {
+      mockMetadata(reflector, { action: SharingActionName.RenameItems });
+      (verifyWithDefaultSecret as jest.Mock).mockReturnValue(navigationToken);
+      jest.spyOn(guard, 'isUserAbleToPerfomAction').mockResolvedValue(true);
+      jest
+        .spyOn(guard, 'getSharedDataFromRequest')
+        .mockReturnValue(requestedItem);
+      userUseCases.findByUuid.mockResolvedValue(owner);
+
+      return createMockExecutionContext({
+        user,
+        headers: { 'internxt-resources-token': 'valid-token' },
+      });
+    };
+
+    it.each([
+      { itemType: 'file', field: 'itemId' },
+      { itemType: 'folder', field: 'itemId' },
+      { itemType: 'folder', field: 'itemUuid' },
+    ])(
+      'When the requested $itemType ($field) is inside the shared folder, then it should allow it and act as the owner',
+      async ({ itemType, field }) => {
+        const context = givenARequestFor({
+          [field]: requestedItemUuid,
+          itemType,
+        });
+        sharingUseCases.isItemInsideSharedFolder.mockResolvedValue(true);
+
+        await expect(guard.canActivate(context)).resolves.toBe(true);
+
+        expect(sharingUseCases.isItemInsideSharedFolder).toHaveBeenCalledWith(
+          { itemId: requestedItemUuid, itemType },
+          sharedRootFolder.uuid,
+        );
+        expect(context.switchToHttp().getRequest().user).toBe(owner);
+      },
+    );
+
+    it('When the requested item is outside the shared folder, then it should deny access without acting as the owner', async () => {
+      const context = givenARequestFor({
+        itemId: requestedItemUuid,
+        itemType: 'folder',
+      });
+      sharingUseCases.isItemInsideSharedFolder.mockResolvedValue(false);
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        new ForbiddenException('You cannot access this resource'),
+      );
+      expect(context.switchToHttp().getRequest().user).toBe(user);
+    });
+
+    it('When the user has no permission on the shared folder, then it should deny access before checking where the item is', async () => {
+      const context = givenARequestFor({
+        itemId: requestedItemUuid,
+        itemType: 'folder',
+      });
+      jest.spyOn(guard, 'isUserAbleToPerfomAction').mockResolvedValue(false);
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        new ForbiddenException('You cannot access this resource'),
+      );
+      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+    });
+
+    it('When the endpoint does not declare the requested item, then it should deny access', async () => {
+      const context = givenARequestFor({});
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+    });
+
+    it('When the requested item id is not a valid uuid, then it should deny access', async () => {
+      const context = givenARequestFor({
+        itemId: 'not-a-uuid',
+        itemType: 'file',
+      });
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+    });
+
+    it('When the token is a shared item token, then it should not check the shared folder scope', async () => {
+      const workspace = newWorkspace();
+      mockMetadata(reflector, { action: SharingActionName.ViewDetails });
+      (verifyWithDefaultSecret as jest.Mock).mockReturnValue({
+        isSharedItem: true,
+        workspace: { workspaceId: workspace.id },
+      });
+      jest.spyOn(guard, 'getSharedDataFromRequest').mockReturnValue({
+        itemUuid: requestedItemUuid,
+        itemType: 'folder',
+      });
+      jest
+        .spyOn(guard, 'isWorkspaceMemberAbleToPerfomAction')
+        .mockResolvedValue(true);
+      jest.spyOn(guard, 'getOwnerByItemUuid').mockResolvedValue(owner);
+      const context = createMockExecutionContext({
+        user,
+        headers: { 'internxt-resources-token': 'valid-token' },
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
     });
   });
 

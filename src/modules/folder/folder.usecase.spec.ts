@@ -752,6 +752,22 @@ describe('FolderUseCases', () => {
     });
   });
 
+  describe('isFolderInside', () => {
+    it('When asked if a folder is inside another, then it should answer from the folder hierarchy', async () => {
+      const ancestor = newFolder();
+      const folder = newFolder();
+      jest.spyOn(folderRepository, 'isDescendantOf').mockResolvedValue(true);
+
+      const result = await service.isFolderInside(folder.uuid, ancestor.uuid);
+
+      expect(result).toBe(true);
+      expect(folderRepository.isDescendantOf).toHaveBeenCalledWith(
+        folder.uuid,
+        ancestor.uuid,
+      );
+    });
+  });
+
   describe('move folder', () => {
     const folder = newFolder({ attributes: { userId: userMocked.id } });
     const destinationFolder = newFolder({

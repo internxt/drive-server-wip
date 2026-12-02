@@ -1257,6 +1257,13 @@ export class FolderUseCases {
     return this.folderRepository.isDescendantOf(folder.uuid, ancestor.uuid);
   }
 
+  isFolderInside(
+    folderUuid: Folder['uuid'],
+    ancestorUuid: Folder['uuid'],
+  ): Promise<boolean> {
+    return this.folderRepository.isDescendantOf(folderUuid, ancestorUuid);
+  }
+
   async renameFolder(folder: Folder, newName: string): Promise<Folder> {
     if (newName === '' || invalidName.test(newName)) {
       throw new BadRequestException('Invalid folder name');

@@ -83,6 +83,17 @@ export class FileController {
     type: PaymentRequiredResponseDto,
     description: 'File size exceeds the maximum allowed by your plan',
   })
+  @GetDataFromRequest([
+    {
+      sourceKey: 'body',
+      fieldName: 'folderUuid',
+      newFieldName: 'itemId',
+    },
+    {
+      fieldName: 'itemType',
+      value: 'folder',
+    },
+  ])
   @RequiredSharingPermissions(SharingActionName.UploadFile)
   @UseGuards(SharingPermissionsGuard, UploadGuard)
   @UseInterceptors(RequestLoggerInterceptor)
