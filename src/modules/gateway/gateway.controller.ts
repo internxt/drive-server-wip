@@ -50,7 +50,7 @@ import { CreatePreCreatedUserDto } from './dto/create-pre-created-user.dto';
 import { GetPreCreatedUserDto } from './dto/get-pre-created-user.dto';
 import { UpdatePreCreatedUserDto } from './dto/update-pre-created-user.dto';
 import { SendAccountSetupEmailDto } from './dto/send-account-setup-email.dto';
-import { SetupCheckoutAccountUseCase } from '../user/setup-account.usecase';
+import { SetupAccountUseCase } from '../user/setup-account.usecase';
 
 @ApiTags('Gateway')
 @Controller('gateway')
@@ -60,7 +60,7 @@ export class GatewayController {
 
   constructor(
     private readonly gatewayUseCases: GatewayUseCases,
-    private readonly setupAccountUseCases: SetupCheckoutAccountUseCase,
+    private readonly setupAccountUseCases: SetupAccountUseCase,
     private readonly storageNotificationsService: StorageNotificationService,
   ) {}
 

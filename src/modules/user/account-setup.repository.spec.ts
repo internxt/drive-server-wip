@@ -26,7 +26,32 @@ describe('SequelizeAccountSetupRepository', () => {
     );
   });
 
-  describe('Finding an account setup by user uuid', () => {
+  describe('findOrCreate', () => {
+    it('When it is called, then the account setup of that user uuid and email is returned, created with the given status if it did not exist', async () => {
+      const accountSetup = newAccountSetup();
+      jest
+        .spyOn(accountSetupModel, 'findOrCreate')
+        .mockResolvedValueOnce([
+          { toJSON: () => ({ ...accountSetup }) } as AccountSetupModel,
+          true,
+        ]);
+
+      const result = await repository.findOrCreate({
+        userUuid: accountSetup.userUuid,
+        email: accountSetup.email,
+        status: AccountSetupStatus.AwaitingPayment,
+      });
+
+      expect(result).toBeInstanceOf(AccountSetup);
+      expect(result).toMatchObject({ ...accountSetup });
+      expect(accountSetupModel.findOrCreate).toHaveBeenCalledWith({
+        where: { userUuid: accountSetup.userUuid, email: accountSetup.email },
+        defaults: { status: AccountSetupStatus.AwaitingPayment },
+      });
+    });
+  });
+
+  describe('findByUserUuid', () => {
     it('When the account setup exists, then it is returned', async () => {
       const accountSetup = newAccountSetup({ setupEmailSentAt: Time.now() });
       jest.spyOn(accountSetupModel, 'findByPk').mockResolvedValueOnce({
@@ -51,7 +76,7 @@ describe('SequelizeAccountSetupRepository', () => {
     });
   });
 
-  describe('Finding an account setup by email', () => {
+  describe('findByEmail', () => {
     it('When the account setup exists, then it is returned', async () => {
       const accountSetup = newAccountSetup();
       jest.spyOn(accountSetupModel, 'findOne').mockResolvedValueOnce({
@@ -74,9 +99,19 @@ describe('SequelizeAccountSetupRepository', () => {
 
       expect(result).toBeNull();
     });
+
+    it('When the email has uppercase letters, then it is looked up in lowercase', async () => {
+      jest.spyOn(accountSetupModel, 'findOne').mockResolvedValueOnce(null);
+
+      await repository.findByEmail('Someone@Internxt.com');
+
+      expect(accountSetupModel.findOne).toHaveBeenCalledWith({
+        where: { email: 'someone@internxt.com' },
+      });
+    });
   });
 
-  describe('Updating an account setup by user uuid', () => {
+  describe('updateByUserUuid', () => {
     it('When it is updated, then only the given fields are changed for that user uuid', async () => {
       const userUuid = v4();
       const setupEmailSentAt = Time.now();
@@ -90,7 +125,7 @@ describe('SequelizeAccountSetupRepository', () => {
     });
   });
 
-  describe('Updating an account setup only while it has the expected status', () => {
+  describe('updateByUserUuidAndStatus', () => {
     it('When it still has the status, then it is updated and the caller knows it won', async () => {
       const userUuid = v4();
       const update = { status: AccountSetupStatus.PendingSetup };
@@ -118,6 +153,16 @@ describe('SequelizeAccountSetupRepository', () => {
       );
 
       expect(result).toBe(false);
+    });
+  });
+
+  describe('deleteByEmail', () => {
+    it('When it is deleted, then only the account setup of that email is removed, whatever its case', async () => {
+      await repository.deleteByEmail('Buyer@Internxt.com');
+
+      expect(accountSetupModel.destroy).toHaveBeenCalledWith({
+        where: { email: 'buyer@internxt.com' },
+      });
     });
   });
 });
