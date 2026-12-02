@@ -979,6 +979,38 @@ export class SequelizeFolderRepository implements FolderRepository {
     return folders;
   }
 
+  async isDescendantOf(
+    folderUuid: FolderAttributes['uuid'],
+    ancestorUuid: FolderAttributes['uuid'],
+  ): Promise<boolean> {
+    const MAX_DEPTH = 50;
+
+    const [result] = await this.folderModel.sequelize.query<{
+      is_descendant: boolean;
+    }>(
+      `
+      WITH RECURSIVE ancestors AS (
+        SELECT uuid, parent_uuid, 1 AS depth
+        FROM folders
+        WHERE uuid = :folderUuid
+        UNION ALL
+        SELECT f.uuid, f.parent_uuid, ancestors.depth + 1
+        FROM folders f
+        INNER JOIN ancestors ON f.uuid = ancestors.parent_uuid
+        WHERE ancestors.depth < :maxDepth
+          AND ancestors.uuid <> :ancestorUuid
+      )
+      SELECT EXISTS (SELECT 1 FROM ancestors WHERE uuid = :ancestorUuid) AS is_descendant
+      `,
+      {
+        replacements: { folderUuid, ancestorUuid, maxDepth: MAX_DEPTH },
+        type: QueryTypes.SELECT,
+      },
+    );
+
+    return result?.is_descendant === true;
+  }
+
   async clearOrphansFolders(
     userId: FolderAttributes['userId'],
   ): Promise<number> {
