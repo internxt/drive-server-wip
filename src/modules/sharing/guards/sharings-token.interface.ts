@@ -27,3 +27,8 @@ export interface SharingAccessTokenData {
   workspaceId?: Workspace['id'];
   isSharedItem?: boolean;
 }
+
+export interface SharingRequestContext {
+  caller: User;
+  workspaceId?: Workspace['id'];
+}
