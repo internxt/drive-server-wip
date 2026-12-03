@@ -105,10 +105,10 @@ export class SharingPermissionsGuard implements CanActivate {
 
     const isRequestedItemInScope =
       isRootToken ||
-      (await this.isRequestedItemInsideSharedFolder(
+      (await this.isRequestedItemInNavigationFolder(
         request,
         context,
-        sharedItemId,
+        decoded.folder?.uuid,
       ));
 
     if (!isRequestedItemInScope) {
@@ -171,10 +171,10 @@ export class SharingPermissionsGuard implements CanActivate {
     return userIsAllowedToPerfomAction;
   }
 
-  async isRequestedItemInsideSharedFolder(
+  async isRequestedItemInNavigationFolder(
     request: Request,
     context: ExecutionContext,
-    sharedRootFolderId: Folder['uuid'],
+    navigationFolderUuid: Folder['uuid'] | undefined,
   ): Promise<boolean> {
     const { itemId, itemUuid, itemType } = this.getSharedDataFromRequest(
       request,
@@ -182,13 +182,13 @@ export class SharingPermissionsGuard implements CanActivate {
     );
     const requestedItemId = itemId ?? itemUuid;
 
-    if (!isUUID(requestedItemId) || !itemType) {
+    if (!navigationFolderUuid || !isUUID(requestedItemId) || !itemType) {
       return false;
     }
 
-    return this.sharingUseCases.isItemInsideSharedFolder(
+    return this.sharingUseCases.isItemInNavigationFolder(
       { itemId: requestedItemId, itemType },
-      sharedRootFolderId,
+      navigationFolderUuid,
     );
   }
 

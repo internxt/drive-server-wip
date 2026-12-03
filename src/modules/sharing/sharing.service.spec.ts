@@ -563,65 +563,65 @@ describe('Sharing Use Cases', () => {
     });
   });
 
-  describe('isItemInsideSharedFolder', () => {
-    const sharedRootFolder = newFolder();
+  describe('isItemInNavigationFolder', () => {
+    const navigationFolder = newFolder();
 
-    it('When the item is a folder, then it should check that folder against the shared folder', async () => {
+    it('When the item is a folder, then it should check that folder against the navigation folder', async () => {
       const folder = newFolder();
-      folderUseCases.isFolderInside.mockResolvedValue(true);
+      folderUseCases.isSameOrDirectChildOf.mockResolvedValue(true);
 
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: folder.uuid, itemType: 'folder' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(true);
-      expect(folderUseCases.isFolderInside).toHaveBeenCalledWith(
+      expect(folderUseCases.isSameOrDirectChildOf).toHaveBeenCalledWith(
         folder.uuid,
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
     });
 
     it('When the item is a file, then it should check the folder that contains it', async () => {
       const file = newFile();
       fileRepository.findOneBy.mockResolvedValue(file);
-      folderUseCases.isFolderInside.mockResolvedValue(false);
+      folderUseCases.isSameOrDirectChildOf.mockResolvedValue(false);
 
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: file.uuid, itemType: 'file' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(false);
       expect(fileRepository.findOneBy).toHaveBeenCalledWith({
         uuid: file.uuid,
       });
-      expect(folderUseCases.isFolderInside).toHaveBeenCalledWith(
+      expect(folderUseCases.isSameOrDirectChildOf).toHaveBeenCalledWith(
         file.folderUuid,
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
     });
 
     it('When the file does not exist, then it should return false', async () => {
       fileRepository.findOneBy.mockResolvedValue(null);
 
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: v4(), itemType: 'file' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(false);
-      expect(folderUseCases.isFolderInside).not.toHaveBeenCalled();
+      expect(folderUseCases.isSameOrDirectChildOf).not.toHaveBeenCalled();
     });
 
     it('When the item type is unknown, then it should return false', async () => {
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: v4(), itemType: 'workspace' as 'file' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(false);
-      expect(folderUseCases.isFolderInside).not.toHaveBeenCalled();
+      expect(folderUseCases.isSameOrDirectChildOf).not.toHaveBeenCalled();
     });
   });
 

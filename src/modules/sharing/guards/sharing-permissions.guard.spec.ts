@@ -46,7 +46,7 @@ describe('SharingPermissionsGuard', () => {
     userUseCases = createMock<UserUseCases>();
     sharingUseCases = createMock<SharingService>();
     workspaceUseCases = createMock<WorkspacesUsecases>();
-    sharingUseCases.isItemInsideSharedFolder.mockResolvedValue(true);
+    sharingUseCases.isItemInNavigationFolder.mockResolvedValue(true);
     guard = new SharingPermissionsGuard(
       reflector,
       userUseCases,
@@ -91,6 +91,7 @@ describe('SharingPermissionsGuard', () => {
     const decoded = {
       sharedRootFolderId: 'shared-folder-id',
       workspace: { workspaceId: 'workspace-id' },
+      folder: { uuid: 'shared-folder-id', id: 1 },
       owner: { uuid: owner.uuid },
     } as SharingAccessTokenData;
 
@@ -154,6 +155,7 @@ describe('SharingPermissionsGuard', () => {
       workspace: { workspaceId: workspace.id, teamId: team.id },
       sharedRootFolderId: folder.uuid,
       sharedWithType: SharedWithType.WorkspaceTeam,
+      folder: { uuid: folder.uuid, id: folder.id },
       owner: { uuid: user.uuid },
     }));
 
@@ -245,6 +247,7 @@ describe('SharingPermissionsGuard', () => {
       workspace: { workspaceId: workspace.id, teamId: team.id },
       sharedRootFolderId: folder.uuid,
       sharedWithType: SharedWithType.WorkspaceTeam,
+      folder: { uuid: folder.uuid, id: folder.id },
       owner: { uuid: user.uuid },
     }));
 
@@ -272,6 +275,7 @@ describe('SharingPermissionsGuard', () => {
     (verifyWithDefaultSecret as jest.Mock).mockImplementation(() => ({
       sharedRootFolderId: folder.uuid,
       sharedWithType: SharedWithType.WorkspaceTeam,
+      folder: { uuid: folder.uuid, id: folder.id },
       owner: { uuid: user.uuid },
     }));
 
@@ -388,15 +392,22 @@ describe('SharingPermissionsGuard', () => {
   describe('When the request uses a shared folder navigation token', () => {
     const owner = newUser();
     const sharedRootFolder = newFolder();
+    const navigationFolder = newFolder({
+      attributes: { parentUuid: sharedRootFolder.uuid },
+    });
     const navigationToken = {
       sharedRootFolderId: sharedRootFolder.uuid,
       sharedWithType: SharedWithType.Individual,
+      folder: { uuid: navigationFolder.uuid, id: navigationFolder.id },
       owner: { uuid: owner.uuid },
     } as SharingAccessTokenData;
 
-    const givenARequestFor = (requestedItem: Record<string, unknown>) => {
+    const givenARequestFor = (
+      requestedItem: Record<string, unknown>,
+      token: SharingAccessTokenData = navigationToken,
+    ) => {
       mockMetadata(reflector, { action: SharingActionName.RenameItems });
-      (verifyWithDefaultSecret as jest.Mock).mockReturnValue(navigationToken);
+      (verifyWithDefaultSecret as jest.Mock).mockReturnValue(token);
       jest.spyOn(guard, 'isUserAbleToPerfomAction').mockResolvedValue(true);
       jest
         .spyOn(guard, 'getSharedDataFromRequest')
@@ -414,30 +425,30 @@ describe('SharingPermissionsGuard', () => {
       { itemType: 'folder', field: 'itemId' },
       { itemType: 'folder', field: 'itemUuid' },
     ])(
-      'When the requested $itemType ($field) is inside the shared folder, then it should allow it and act as the owner',
+      'When the requested $itemType ($field) is in the folder the token was issued for, then it should allow it and act as the owner',
       async ({ itemType, field }) => {
         const context = givenARequestFor({
           [field]: requestedItemUuid,
           itemType,
         });
-        sharingUseCases.isItemInsideSharedFolder.mockResolvedValue(true);
+        sharingUseCases.isItemInNavigationFolder.mockResolvedValue(true);
 
         await expect(guard.canActivate(context)).resolves.toBe(true);
 
-        expect(sharingUseCases.isItemInsideSharedFolder).toHaveBeenCalledWith(
+        expect(sharingUseCases.isItemInNavigationFolder).toHaveBeenCalledWith(
           { itemId: requestedItemUuid, itemType },
-          sharedRootFolder.uuid,
+          navigationFolder.uuid,
         );
         expect(context.switchToHttp().getRequest().user).toBe(owner);
       },
     );
 
-    it('When the requested item is outside the shared folder, then it should deny access without acting as the owner', async () => {
+    it('When the requested item is outside the folder the token was issued for, then it should deny access without acting as the owner', async () => {
       const context = givenARequestFor({
         itemId: requestedItemUuid,
         itemType: 'folder',
       });
-      sharingUseCases.isItemInsideSharedFolder.mockResolvedValue(false);
+      sharingUseCases.isItemInNavigationFolder.mockResolvedValue(false);
 
       await expect(guard.canActivate(context)).rejects.toThrow(
         new ForbiddenException('You cannot access this resource'),
@@ -455,7 +466,19 @@ describe('SharingPermissionsGuard', () => {
       await expect(guard.canActivate(context)).rejects.toThrow(
         new ForbiddenException('You cannot access this resource'),
       );
-      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+      expect(sharingUseCases.isItemInNavigationFolder).not.toHaveBeenCalled();
+    });
+
+    it('When the token does not say which folder it was issued for, then it should deny access', async () => {
+      const context = givenARequestFor(
+        { itemId: requestedItemUuid, itemType: 'folder' },
+        { ...navigationToken, folder: undefined },
+      );
+
+      await expect(guard.canActivate(context)).rejects.toThrow(
+        new ForbiddenException('You cannot access this resource'),
+      );
+      expect(sharingUseCases.isItemInNavigationFolder).not.toHaveBeenCalled();
     });
 
     it('When the endpoint does not declare the requested item, then it should deny access', async () => {
@@ -464,7 +487,7 @@ describe('SharingPermissionsGuard', () => {
       await expect(guard.canActivate(context)).rejects.toThrow(
         ForbiddenException,
       );
-      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+      expect(sharingUseCases.isItemInNavigationFolder).not.toHaveBeenCalled();
     });
 
     it('When the requested item id is not a valid uuid, then it should deny access', async () => {
@@ -476,7 +499,7 @@ describe('SharingPermissionsGuard', () => {
       await expect(guard.canActivate(context)).rejects.toThrow(
         ForbiddenException,
       );
-      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+      expect(sharingUseCases.isItemInNavigationFolder).not.toHaveBeenCalled();
     });
 
     it('When the token is a shared item token, then it should not check the shared folder scope', async () => {
@@ -500,7 +523,7 @@ describe('SharingPermissionsGuard', () => {
       });
 
       await expect(guard.canActivate(context)).resolves.toBe(true);
-      expect(sharingUseCases.isItemInsideSharedFolder).not.toHaveBeenCalled();
+      expect(sharingUseCases.isItemInNavigationFolder).not.toHaveBeenCalled();
     });
   });
 

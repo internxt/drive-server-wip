@@ -1986,14 +1986,14 @@ export class SharingService {
     return permissions.some((p) => p.name === action);
   }
 
-  async isItemInsideSharedFolder(
+  async isItemInNavigationFolder(
     item: { itemId: Sharing['itemId']; itemType: Sharing['itemType'] },
-    sharedRootFolderId: Folder['uuid'],
+    navigationFolderUuid: Folder['uuid'],
   ): Promise<boolean> {
     if (item.itemType === SharingItemType.Folder) {
-      return this.folderUsecases.isFolderInside(
+      return this.folderUsecases.isSameOrDirectChildOf(
         item.itemId,
-        sharedRootFolderId,
+        navigationFolderUuid,
       );
     }
 
@@ -2007,9 +2007,9 @@ export class SharingService {
       return false;
     }
 
-    return this.folderUsecases.isFolderInside(
+    return this.folderUsecases.isSameOrDirectChildOf(
       file.folderUuid,
-      sharedRootFolderId,
+      navigationFolderUuid,
     );
   }
 
