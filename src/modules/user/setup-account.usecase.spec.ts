@@ -14,7 +14,7 @@ import { MailerService } from '../../externals/mailer/mailer.service';
 import { newPreCreatedUser, newTier, newUser } from '../../../test/fixtures';
 import { PreCreatedUserStatus } from './pre-created-users.attributes';
 import { SequelizePreCreatedUsersRepository } from './pre-created-users.repository';
-import { SetupCheckoutAccountUseCase } from './setup-account.usecase';
+import { SetupAccountUseCase } from './setup-account.usecase';
 import { SequelizeUserRepository } from './user.repository';
 import { UserUseCases } from './user.usecase';
 import { type PreCreatedUser } from './pre-created-user.domain';
@@ -29,8 +29,8 @@ jest.mock('../../middlewares/passport', () => ({
   signWithExpiry: jest.fn(() => 'newToken'),
 }));
 
-describe('Setup account use cases', () => {
-  let setupAccountUseCase: SetupCheckoutAccountUseCase;
+describe('SetupAccountUseCase', () => {
+  let setupAccountUseCase: SetupAccountUseCase;
   let userRepository: DeepMocked<SequelizeUserRepository>;
   let preCreatedUsersRepository: DeepMocked<SequelizePreCreatedUsersRepository>;
   let bridgeService: DeepMocked<BridgeService>;
@@ -42,12 +42,12 @@ describe('Setup account use cases', () => {
 
   beforeEach(async () => {
     const moduleRef = await Test.createTestingModule({
-      providers: [SetupCheckoutAccountUseCase],
+      providers: [SetupAccountUseCase],
     })
       .useMocker(createMock)
       .compile();
 
-    setupAccountUseCase = moduleRef.get(SetupCheckoutAccountUseCase);
+    setupAccountUseCase = moduleRef.get(SetupAccountUseCase);
     userRepository = moduleRef.get(SequelizeUserRepository);
     preCreatedUsersRepository = moduleRef.get(
       SequelizePreCreatedUsersRepository,
@@ -64,7 +64,7 @@ describe('Setup account use cases', () => {
     jest.clearAllMocks();
   });
 
-  describe('Pre-creating the user of a new customer at checkout', () => {
+  describe('getOrCreate', () => {
     const networkUuid = v4();
     const email = 'buyer@internxt.com';
 
@@ -92,7 +92,7 @@ describe('Setup account use cases', () => {
       ]);
     });
 
-    test('When the email is new, then the user is pre-created with the network user uuid, awaiting the payment', async () => {
+    it('When the email is new, then the user is pre-created with the network user uuid, awaiting the payment', async () => {
       const result =
         await setupAccountUseCase.getOrCreate('Buyer@Internxt.com');
 
@@ -108,13 +108,13 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the user is pre-created, then no setup email is sent', async () => {
+    it('When the user is pre-created, then no setup email is sent', async () => {
       await setupAccountUseCase.getOrCreate(email);
 
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
     });
 
-    test('When the email belongs to a registered user, then it is rejected as a conflict without touching the network', async () => {
+    it('When the email belongs to a registered user, then it is rejected as a conflict without touching the network', async () => {
       userRepository.findByUsername.mockResolvedValue(
         newUser({ attributes: { email } }),
       );
@@ -127,7 +127,7 @@ describe('Setup account use cases', () => {
       expect(userUseCases.preCreateUser).not.toHaveBeenCalled();
     });
 
-    test.each([
+    it.each([
       PreCreatedUserStatus.AwaitingPayment,
       PreCreatedUserStatus.PendingSetup,
     ])(
@@ -151,7 +151,7 @@ describe('Setup account use cases', () => {
       },
     );
 
-    test('When the user cancelled the plan and buys again, then the checkout starts again awaiting the payment without the tier left by the cancellation', async () => {
+    it('When the user cancelled the plan and buys again, then the checkout starts again awaiting the payment without the tier left by the cancellation', async () => {
       const cancelledUser = newPreCreatedUser();
       cancelledUser.uuid = networkUuid;
       cancelledUser.status = PreCreatedUserStatus.Cancelled;
@@ -173,7 +173,7 @@ describe('Setup account use cases', () => {
     });
 
     describe('When two requests with the same email arrive at once', () => {
-      test('Then the one that loses the creation gets the user the other one created', async () => {
+      it('Then the one that loses the creation gets the user the other one created', async () => {
         const createdByTheOther = newPreCreatedUser();
         createdByTheOther.uuid = networkUuid;
         createdByTheOther.status = PreCreatedUserStatus.AwaitingPayment;
@@ -192,7 +192,7 @@ describe('Setup account use cases', () => {
         });
       });
 
-      test('When the duplicated user cannot be found afterwards, then the original error is thrown', async () => {
+      it('When the duplicated user cannot be found afterwards, then the original error is thrown', async () => {
         const duplicatedError = new UniqueConstraintError({});
         userUseCases.preCreateUser.mockRejectedValueOnce(duplicatedError);
 
@@ -202,7 +202,7 @@ describe('Setup account use cases', () => {
       });
     });
 
-    test('When the user cannot be pre-created for any other reason, then the error is not hidden', async () => {
+    it('When the user cannot be pre-created for any other reason, then the error is not hidden', async () => {
       userUseCases.preCreateUser.mockRejectedValueOnce(
         new Error('database error'),
       );
@@ -223,7 +223,7 @@ describe('Setup account use cases', () => {
         preCreatedUsersRepository.findByUsername.mockResolvedValue(invitedUser);
       });
 
-      test('Then the checkout starts with the network user uuid, awaiting the payment, without creating another pre-created user', async () => {
+      it('Then the checkout starts with the network user uuid, awaiting the payment, without creating another pre-created user', async () => {
         const result = await setupAccountUseCase.getOrCreate(email);
 
         expect(result).toEqual({
@@ -238,7 +238,7 @@ describe('Setup account use cases', () => {
         );
       });
 
-      test('Then the shared items and workspace invitations follow the user to the network user uuid', async () => {
+      it('Then the shared items and workspace invitations follow the user to the network user uuid', async () => {
         await setupAccountUseCase.getOrCreate(email);
 
         expect(sharingRepository.updateAllUserSharedWith).toHaveBeenCalledWith(
@@ -255,7 +255,7 @@ describe('Setup account use cases', () => {
         );
       });
 
-      test('Then the own uuid of the pre-created user is replaced last, so a retry after a failure repeats the pending steps', async () => {
+      it('Then the own uuid of the pre-created user is replaced last, so a retry after a failure repeats the pending steps', async () => {
         workspaceRepository.updateInvitesBy.mockRejectedValueOnce(
           new Error('database error'),
         );
@@ -274,7 +274,7 @@ describe('Setup account use cases', () => {
         );
       });
 
-      test('When it already has the network user uuid, then nothing is reassigned and only the status is updated', async () => {
+      it('When it already has the network user uuid, then nothing is reassigned and only the status is updated', async () => {
         invitedUser.uuid = networkUuid;
 
         await setupAccountUseCase.getOrCreate(email);
@@ -292,10 +292,10 @@ describe('Setup account use cases', () => {
     });
   });
 
-  describe('Getting a pre-created user by email', () => {
+  describe('get', () => {
     const email = 'buyer@internxt.com';
 
-    test.each([
+    it.each([
       { status: PreCreatedUserStatus.PendingSetup },
       { status: PreCreatedUserStatus.AwaitingPayment },
     ])(
@@ -313,7 +313,7 @@ describe('Setup account use cases', () => {
       },
     );
 
-    test('When the email has uppercase letters, then the user is looked up by the lowercase email', async () => {
+    it('When the email has uppercase letters, then the user is looked up by the lowercase email', async () => {
       preCreatedUsersRepository.findByUsername.mockResolvedValue(
         newPreCreatedUser(),
       );
@@ -325,7 +325,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the email is not pre-created, then it is reported as not found with the code the gateway clients recognize', async () => {
+    it('When the email is not pre-created, then it is reported as not found with the code the gateway clients recognize', async () => {
       preCreatedUsersRepository.findByUsername.mockResolvedValue(null);
 
       const error = await setupAccountUseCase.get(email).catch((e) => e);
@@ -338,7 +338,7 @@ describe('Setup account use cases', () => {
       });
     });
 
-    test('When the email only belongs to a registered user, then it is reported as not found without consulting the registered users', async () => {
+    it('When the email only belongs to a registered user, then it is reported as not found without consulting the registered users', async () => {
       userRepository.findByUsername.mockResolvedValue(
         newUser({ attributes: { email } }),
       );
@@ -353,7 +353,7 @@ describe('Setup account use cases', () => {
     });
   });
 
-  describe('Sending the account setup email after the payment', () => {
+  describe('sendAccountEmail', () => {
     const planName = 'Premium 2TB';
     const hostDriveWeb = 'https://drive.internxt.com';
     let preCreatedUser: PreCreatedUser;
@@ -367,7 +367,7 @@ describe('Setup account use cases', () => {
       preCreatedUsersRepository.updateByUuidAndStatus.mockResolvedValue(true);
     });
 
-    test('When the pre-created user is awaiting the payment, then the email is sent with the plan name and a single-purpose link that expires in 5 days', async () => {
+    it('When the pre-created user is awaiting the payment, then the email is sent with the plan name and a single-purpose link that expires in 5 days', async () => {
       await setupAccountUseCase.sendAccountEmail(preCreatedUser.uuid, planName);
 
       expect(mailerService.sendAccountSetupEmail).toHaveBeenCalledWith(
@@ -386,7 +386,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the email is sent, then the moment it was sent is stored and matches the link token', async () => {
+    it('When the email is sent, then the moment it was sent is stored and matches the link token', async () => {
       await setupAccountUseCase.sendAccountEmail(preCreatedUser.uuid, planName);
 
       const [[, , { setupEmailSentAt }]] = jest.mocked(
@@ -410,7 +410,7 @@ describe('Setup account use cases', () => {
       expect(iat).toBe(Math.floor(setupEmailSentAt.getTime() / 1000));
     });
 
-    test('When the buyer pays again on the same day after a cancelled purchase, then the resends of the previous purchase do not count towards the daily limit', async () => {
+    it('When the buyer pays again on the same day after a cancelled purchase, then the resends of the previous purchase do not count towards the daily limit', async () => {
       preCreatedUser.setupEmailSentAt = new Date();
       preCreatedUser.setupEmailResendCount = 5;
 
@@ -425,7 +425,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the same payment is notified twice at once and another request already took it, then the email is not sent again', async () => {
+    it('When the same payment is notified twice at once and another request already took it, then the email is not sent again', async () => {
       preCreatedUsersRepository.updateByUuidAndStatus.mockResolvedValue(false);
 
       await setupAccountUseCase.sendAccountEmail(preCreatedUser.uuid, planName);
@@ -434,7 +434,7 @@ describe('Setup account use cases', () => {
       expect(preCreatedUsersRepository.updateByUuid).not.toHaveBeenCalled();
     });
 
-    test('When the email cannot be sent, then it is released so a retry sends it', async () => {
+    it('When the email cannot be sent, then it is released so a retry sends it', async () => {
       preCreatedUser.setupEmailSentAt = new Date('2026-09-20T10:00:00Z');
       preCreatedUser.setupEmailResendCount = 2;
       mailerService.sendAccountSetupEmail.mockRejectedValueOnce(
@@ -455,7 +455,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the email cannot be sent and releasing it also fails, then the sending error is the one reported', async () => {
+    it('When the email cannot be sent and releasing it also fails, then the sending error is the one reported', async () => {
       const sendError = new Error('SendGrid is down');
       mailerService.sendAccountSetupEmail.mockRejectedValueOnce(sendError);
       preCreatedUsersRepository.updateByUuid.mockRejectedValueOnce(
@@ -467,7 +467,7 @@ describe('Setup account use cases', () => {
       ).rejects.toThrow(sendError);
     });
 
-    test('When the plan name is unknown, then the email is still sent without it', async () => {
+    it('When the plan name is unknown, then the email is still sent without it', async () => {
       await setupAccountUseCase.sendAccountEmail(preCreatedUser.uuid);
 
       expect(mailerService.sendAccountSetupEmail).toHaveBeenCalledWith(
@@ -479,7 +479,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the email was already sent, then it is not sent again', async () => {
+    it('When the email was already sent, then it is not sent again', async () => {
       preCreatedUser.setupEmailSentAt = new Date('2026-09-20T10:00:00Z');
       preCreatedUser.status = PreCreatedUserStatus.PendingSetup;
 
@@ -491,7 +491,7 @@ describe('Setup account use cases', () => {
       ).not.toHaveBeenCalled();
     });
 
-    test.each([PreCreatedUserStatus.Cancelled, null])(
+    it.each([PreCreatedUserStatus.Cancelled, null])(
       'When the status of the pre-created user is %s, then no email is sent because there is no confirmed payment',
       async (status) => {
         preCreatedUser.status = status;
@@ -508,7 +508,7 @@ describe('Setup account use cases', () => {
       },
     );
 
-    test('When the uuid belongs to a registered user, then nothing is sent', async () => {
+    it('When the uuid belongs to a registered user, then nothing is sent', async () => {
       const registeredUser = newUser();
       preCreatedUsersRepository.findByUuid.mockResolvedValue(null);
       userRepository.findByUuid.mockResolvedValue(registeredUser);
@@ -518,7 +518,7 @@ describe('Setup account use cases', () => {
       expect(mailerService.sendAccountSetupEmail).not.toHaveBeenCalled();
     });
 
-    test('When the uuid belongs to no user, then it is reported as not found', async () => {
+    it('When the uuid belongs to no user, then it is reported as not found', async () => {
       preCreatedUsersRepository.findByUuid.mockResolvedValue(null);
       userRepository.findByUuid.mockResolvedValue(null);
 
@@ -530,7 +530,7 @@ describe('Setup account use cases', () => {
     });
   });
 
-  describe('Updating the pre-created user of a customer at checkout', () => {
+  describe('update', () => {
     let preCreatedUser: PreCreatedUser;
 
     beforeEach(() => {
@@ -541,7 +541,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When the pre-created user does not exist, then it is reported as not found', async () => {
+    it('When the pre-created user does not exist, then it is reported as not found', async () => {
       preCreatedUsersRepository.findByUuid.mockResolvedValue(null);
 
       await expect(
@@ -554,7 +554,7 @@ describe('Setup account use cases', () => {
       expect(bridgeService.setStorage).not.toHaveBeenCalled();
     });
 
-    test('When the tier does not exist, then it is rejected as a bad request', async () => {
+    it('When the tier does not exist, then it is rejected as a bad request', async () => {
       featureLimitService.getTier.mockResolvedValue(null);
       const newTierId = v4();
 
@@ -567,7 +567,7 @@ describe('Setup account use cases', () => {
       expect(bridgeService.setStorage).not.toHaveBeenCalled();
     });
 
-    test('When a new tier and status are given, then both are stored', async () => {
+    it('When a new tier and status are given, then both are stored', async () => {
       const newTierId = v4();
       featureLimitService.getTier.mockResolvedValue(newTier({ id: newTierId }));
 
@@ -582,7 +582,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When no new tier or status are given, then nothing is stored', async () => {
+    it('When no new tier or status are given, then nothing is stored', async () => {
       await setupAccountUseCase.update(preCreatedUser.uuid, {});
 
       expect(preCreatedUsersRepository.updateByUuid).toHaveBeenCalledWith(
@@ -591,7 +591,7 @@ describe('Setup account use cases', () => {
       );
     });
 
-    test('When no new storage is given, then the storage in the network is left untouched', async () => {
+    it('When no new storage is given, then the storage in the network is left untouched', async () => {
       await setupAccountUseCase.update(preCreatedUser.uuid, {
         newTierId: preCreatedUser.tierId,
       });
@@ -599,7 +599,7 @@ describe('Setup account use cases', () => {
       expect(bridgeService.setStorage).not.toHaveBeenCalled();
     });
 
-    test('When a new storage is given, then it is applied to the network user', async () => {
+    it('When a new storage is given, then it is applied to the network user', async () => {
       const newStorageSpaceBytes = 3298534883328;
 
       await setupAccountUseCase.update(preCreatedUser.uuid, {

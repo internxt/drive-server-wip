@@ -35,6 +35,7 @@ import { type File, FileStatus } from '../file/file.domain';
 import { type CreateFolderDto } from './dto/create-folder.dto';
 import { type FolderModel } from './folder.model';
 import { type MoveFolderDto } from './dto/move-folder.dto';
+import { FolderMoveIntoItselfException } from './exception/folder-move-into-itself.exception';
 import { SequelizeFileRepository } from '../file/file.repository';
 import { FavoriteUseCases } from '../favorite/favorite.usecase';
 import { FavoriteItemType } from '../favorite/favorite.domain';
@@ -1193,6 +1194,10 @@ export class FolderUseCases {
       );
     }
 
+    if (await this.isSameOrSubfolderOf(destinationFolder, folder)) {
+      throw new FolderMoveIntoItselfException();
+    }
+
     const plainName =
       newName ?? this.cryptoService.decryptName(folder.name, folder.parentId);
 
@@ -1236,6 +1241,20 @@ export class FolderUseCases {
     );
 
     return updatedFolder;
+  }
+
+  private async isSameOrSubfolderOf(
+    folder: Folder,
+    ancestor: Folder,
+  ): Promise<boolean> {
+    const isSameFolder = folder.uuid === ancestor.uuid;
+    const isDirectChild = folder.parentUuid === ancestor.uuid;
+
+    if (isSameFolder || isDirectChild) {
+      return true;
+    }
+
+    return this.folderRepository.isDescendantOf(folder.uuid, ancestor.uuid);
   }
 
   async renameFolder(folder: Folder, newName: string): Promise<Folder> {

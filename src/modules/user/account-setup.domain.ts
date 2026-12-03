@@ -1,5 +1,5 @@
 import {
-  type AccountSetupStatus,
+  AccountSetupStatus,
   type AccountSetupAttributes,
 } from './account-setup.attributes';
 
@@ -35,5 +35,24 @@ export class AccountSetup implements AccountSetupAttributes {
 
   static build(attributes: AccountSetupAttributes): AccountSetup {
     return new AccountSetup(attributes);
+  }
+
+  isAwaitingPayment(): boolean {
+    return this.status === AccountSetupStatus.AwaitingPayment;
+  }
+
+  isPendingSetup(): boolean {
+    return this.status === AccountSetupStatus.PendingSetup;
+  }
+
+  isInProgress(): boolean {
+    return this.isAwaitingPayment() || this.isPendingSetup();
+  }
+
+  hasPendingAccountSetup(): boolean {
+    const hasPaidBeforeTheSetupEmail =
+      this.isAwaitingPayment() && this.tierId != null;
+
+    return this.isPendingSetup() || hasPaidBeforeTheSetupEmail;
   }
 }

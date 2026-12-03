@@ -1,3 +1,4 @@
+import { createMock } from '@golevelup/ts-jest';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { ValidationPipe } from '@nestjs/common';
@@ -13,11 +14,20 @@ import { NewsletterService } from '../../src/externals/newsletter';
 import { NotificationListener } from '../../src/externals/notifications/listeners/notification.listener';
 
 class MockBridgeService {
-  async createUser() {
-    return {
-      userId: `$2a$08$${v4().replace(/-/g, '').substring(0, 53)}`,
-      uuid: v4(),
-    };
+  private readonly networkUsersByEmail = new Map<
+    string,
+    { userId: string; uuid: string }
+  >();
+
+  createUser(email: string) {
+    if (!this.networkUsersByEmail.has(email)) {
+      this.networkUsersByEmail.set(email, {
+        userId: `$2a$08$${v4().replace(/-/g, '').substring(0, 53)}`,
+        uuid: v4(),
+      });
+    }
+
+    return Promise.resolve(this.networkUsersByEmail.get(email));
   }
 
   async createBucket() {
@@ -28,34 +38,29 @@ class MockBridgeService {
     return;
   }
 
+  setStorage() {
+    return Promise.resolve();
+  }
+
   createNetworkEnvironment() {
     return {};
   }
 }
 
-class MockMailerService {
-  async send() {
-    return;
-  }
-}
-
-class MockNewsletterService {
-  async subscribe() {
-    return;
-  }
-}
-
-class MockNotificationListener {
-  async handleNotificationEvent() {
-    return;
-  }
-}
+const defaultProviders = () =>
+  new Map<unknown, unknown>([
+    [BridgeService, new MockBridgeService()],
+    [MailerService, createMock<MailerService>()],
+    [NewsletterService, createMock<NewsletterService>()],
+    [NotificationListener, createMock<NotificationListener>()],
+  ]);
 
 export interface CreateTestAppOptions {
   enableAuthGuard?: boolean;
   enableValidationPipe?: boolean;
   enableTransformInterceptor?: boolean;
   enableExtendedQueryParser?: boolean;
+  overrides?: [token: unknown, value: unknown][];
 }
 
 export async function createTestApp(
@@ -66,19 +71,14 @@ export async function createTestApp(
     enableValidationPipe = true,
     enableTransformInterceptor = true,
     enableExtendedQueryParser = true,
+    overrides = [],
   } = options;
-  const moduleFixture: TestingModule = await Test.createTestingModule({
-    imports: [AppModule],
-  })
-    .overrideProvider(BridgeService)
-    .useClass(MockBridgeService)
-    .overrideProvider(MailerService)
-    .useClass(MockMailerService)
-    .overrideProvider(NewsletterService)
-    .useClass(MockNewsletterService)
-    .overrideProvider(NotificationListener)
-    .useClass(MockNotificationListener)
-    .compile();
+  const providers = new Map([...defaultProviders(), ...overrides]);
+  const moduleBuilder = Test.createTestingModule({ imports: [AppModule] });
+  for (const [token, value] of providers) {
+    moduleBuilder.overrideProvider(token).useValue(value);
+  }
+  const moduleFixture: TestingModule = await moduleBuilder.compile();
   const app = moduleFixture.createNestApplication<NestExpressApplication>();
   app.use(asyncLocalStorageMiddleware());
   if (enableAuthGuard) {

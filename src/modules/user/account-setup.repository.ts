@@ -18,6 +18,18 @@ export class SequelizeAccountSetupRepository {
     private readonly accountSetupModel: typeof AccountSetupModel,
   ) {}
 
+  async findOrCreate(
+    attributes: Pick<AccountSetupAttributes, 'userUuid' | 'email' | 'status'>,
+  ): Promise<AccountSetup> {
+    const { userUuid, email, status } = attributes;
+    const [accountSetup] = await this.accountSetupModel.findOrCreate({
+      where: { userUuid, email: email.toLowerCase() },
+      defaults: { status },
+    });
+
+    return this.toDomain(accountSetup);
+  }
+
   async findByUserUuid(
     userUuid: AccountSetupAttributes['userUuid'],
   ): Promise<AccountSetup | null> {
@@ -30,7 +42,7 @@ export class SequelizeAccountSetupRepository {
     email: AccountSetupAttributes['email'],
   ): Promise<AccountSetup | null> {
     const accountSetup = await this.accountSetupModel.findOne({
-      where: { email },
+      where: { email: email.toLowerCase() },
     });
 
     return accountSetup ? this.toDomain(accountSetup) : null;
@@ -53,6 +65,12 @@ export class SequelizeAccountSetupRepository {
     });
 
     return updatedRows > 0;
+  }
+
+  async deleteByEmail(email: AccountSetupAttributes['email']): Promise<void> {
+    await this.accountSetupModel.destroy({
+      where: { email: email.toLowerCase() },
+    });
   }
 
   private toDomain(model: AccountSetupModel): AccountSetup {

@@ -1893,6 +1893,46 @@ describe('SequelizeFolderRepository', () => {
     });
   });
 
+  describe('isDescendantOf', () => {
+    const folderUuid = v4();
+    const ancestorUuid = v4();
+
+    it('When the folder is inside the other folder, then it returns true', async () => {
+      jest
+        .spyOn(folderModel.sequelize, 'query')
+        .mockResolvedValueOnce([{ is_descendant: true }] as any);
+
+      const result = await repository.isDescendantOf(folderUuid, ancestorUuid);
+
+      expect(result).toBe(true);
+    });
+
+    it('When the folder is not inside the other folder, then it returns false', async () => {
+      jest
+        .spyOn(folderModel.sequelize, 'query')
+        .mockResolvedValueOnce([{ is_descendant: false }] as any);
+
+      const result = await repository.isDescendantOf(folderUuid, ancestorUuid);
+
+      expect(result).toBe(false);
+    });
+
+    it('When checking, then the walk is limited to 50 levels', async () => {
+      jest
+        .spyOn(folderModel.sequelize, 'query')
+        .mockResolvedValueOnce([{ is_descendant: false }] as any);
+
+      await repository.isDescendantOf(folderUuid, ancestorUuid);
+
+      expect(folderModel.sequelize.query).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.objectContaining({
+          replacements: { folderUuid, ancestorUuid, maxDepth: 50 },
+        }),
+      );
+    });
+  });
+
   describe('findUserIdsWithTrashedFolders', () => {
     it('When users with trashed folders exist, then it should return their ids', async () => {
       const userIds = [1, 5, 9];

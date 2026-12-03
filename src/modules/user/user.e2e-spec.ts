@@ -1,3 +1,4 @@
+import { createMock } from '@golevelup/ts-jest';
 import { HttpStatus } from '@nestjs/common';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { getModelToken } from '@nestjs/sequelize';
@@ -17,6 +18,13 @@ import { TierModel } from '../feature-limit/models/tier.model';
 import { SequelizeFeatureLimitsRepository } from '../feature-limit/feature-limit.repository';
 import { Op } from 'sequelize';
 import { createTestUser } from '../../../test/helpers/user.helper';
+import {
+  gatewayClient,
+  trustGatewayKeys,
+} from '../../../test/helpers/gateway.helper';
+import { CaptchaService } from '../../externals/captcha/captcha.service';
+import { MailerService } from '../../externals/mailer/mailer.service';
+import { PreCreatedUserModel } from './pre-created-users.model';
 
 describe('User Registration E2E', () => {
   let app: NestExpressApplication;
@@ -28,6 +36,10 @@ describe('User Registration E2E', () => {
   let featureLimitsRepository: SequelizeFeatureLimitsRepository;
   let cryptoService: CryptoService;
   let createdUserIds: number[] = [];
+  const mailer = createMock<MailerService>();
+  const captcha = createMock<CaptchaService>({
+    verifyCaptcha: jest.fn().mockResolvedValue(true),
+  });
 
   const encryptRegistrationData = (data: RegisterUserDto): RegisterUserDto => {
     return {
@@ -38,7 +50,13 @@ describe('User Registration E2E', () => {
   };
 
   beforeAll(async () => {
-    app = await createTestApp();
+    trustGatewayKeys();
+    app = await createTestApp({
+      overrides: [
+        [MailerService, mailer],
+        [CaptchaService, captcha],
+      ],
+    });
     userModel = app.get(getModelToken(UserModel));
     folderModel = app.get(getModelToken(FolderModel));
     fileModel = app.get(getModelToken(FileModel));
@@ -349,4 +367,56 @@ describe('User Registration E2E', () => {
       expect(updatedUser.emailVerified).toBe(false);
     });
   });
+
+  describe('POST /users/pre-created-users/complete-setup', () => {
+    let reservedEmails: string[] = [];
+
+    afterEach(async () => {
+      const accounts = await userModel.findAll({
+        where: { email: reservedEmails },
+      });
+      createdUserIds.push(...accounts.map(({ id }) => id));
+      await app
+        .get(getModelToken(PreCreatedUserModel))
+        .destroy({ where: { username: reservedEmails } });
+      reservedEmails = [];
+    });
+
+    it('When the user follows the setup email link, then the account is created with the reserved uuid and the assigned plan', async () => {
+      const { email, ...registrationData } = encryptRegistrationData(
+        await generateValidRegistrationData(),
+      );
+      reservedEmails.push(email);
+      const paidTier = await tierModel.findOne({
+        where: {
+          id: { [Op.ne]: (await featureLimitsRepository.getFreeTier()).id },
+        },
+      });
+      const gateway = gatewayClient(app);
+      const {
+        body: { uuid },
+      } = await gateway.reserveAccount(email).expect(HttpStatus.OK);
+      await gateway.assignPlan(uuid, paidTier.id).expect(HttpStatus.OK);
+      await gateway.sendSetupEmail(uuid).expect(HttpStatus.NO_CONTENT);
+
+      const response = await request(app.getHttpServer())
+        .post('/users/pre-created-users/complete-setup')
+        .set('x-internxt-captcha', 'captcha-token')
+        .send({ ...registrationData, token: lastSetupLinkSentTo(email) });
+
+      const account = await userModel.findOne({ where: { uuid } });
+      expect(response.status).toBe(HttpStatus.CREATED);
+      expect(account.email).toBe(email);
+      expect(account.tierId).toBe(paidTier.id);
+      expect(account.emailVerified).toBe(true);
+    });
+  });
+
+  function lastSetupLinkSentTo(email: string): string {
+    const [, { setupUrl }] = mailer.sendAccountSetupEmail.mock.calls.findLast(
+      ([recipient]) => recipient === email,
+    );
+
+    return setupUrl.split('/complete-account/')[1];
+  }
 });
