@@ -432,6 +432,47 @@ describe('SharingPermissionsGuard', () => {
       },
     );
 
+    it.each([
+      { share: 'a personal share', workspace: undefined },
+      { share: 'a workspace team share', workspace: { workspaceId: v4() } },
+    ])(
+      'When access is granted through $share, then it should remember who made the request and the workspace of the token',
+      async ({ workspace }) => {
+        const context = givenARequestFor({
+          itemId: requestedItemUuid,
+          itemType: 'folder',
+        });
+        (verifyWithDefaultSecret as jest.Mock).mockReturnValue({
+          ...navigationToken,
+          workspace,
+        });
+        jest
+          .spyOn(guard, 'isWorkspaceMemberAbleToPerfomAction')
+          .mockResolvedValue(true);
+
+        await expect(guard.canActivate(context)).resolves.toBe(true);
+
+        expect(context.switchToHttp().getRequest().sharingContext).toEqual({
+          caller: user,
+          workspaceId: workspace?.workspaceId,
+        });
+      },
+    );
+
+    it('When the guard runs again on the same request, then it should keep the original caller', async () => {
+      const originalCaller = newUser();
+      const context = givenARequestFor({
+        itemId: requestedItemUuid,
+        itemType: 'folder',
+      });
+      const request = context.switchToHttp().getRequest();
+      request.sharingContext = { caller: originalCaller, workspaceId: v4() };
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+
+      expect(request.sharingContext.caller).toBe(originalCaller);
+    });
+
     it('When the requested item is outside the shared folder, then it should deny access without acting as the owner', async () => {
       const context = givenARequestFor({
         itemId: requestedItemUuid,

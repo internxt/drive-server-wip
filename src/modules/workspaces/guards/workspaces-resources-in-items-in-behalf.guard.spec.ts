@@ -368,6 +368,108 @@ describe('WorkspacesResourcesItemsInBehalfGuard', () => {
         originalTier,
       );
     });
+
+    describe('When the request comes through a sharing token', () => {
+      const caller = newUser();
+      const sharedFolderOwner = newUser();
+      const behalfUser = newUser();
+      const workspace = newWorkspace({
+        attributes: { workspaceUserId: behalfUser.uuid },
+      });
+
+      const givenASharedItemRequest = (
+        tokenWorkspaceId: string | undefined,
+      ) => {
+        (verifyWithDefaultSecret as jest.Mock).mockReturnValue({
+          workspaceId: workspace.id,
+        });
+        jest.spyOn(reflector, 'get').mockReturnValue(undefined);
+        (extractDataFromRequest as jest.Mock).mockReturnValue({
+          itemId: v4(),
+          itemType: WorkspaceItemType.File,
+        });
+        workspaceUseCases.findWorkspaceResourceOwner.mockResolvedValue(
+          behalfUser,
+        );
+        workspaceUseCases.findUserAndWorkspace.mockResolvedValue({
+          workspace,
+          workspaceUser: newWorkspaceUser({ workspaceId: workspace.id }),
+        });
+
+        return createMockExecutionContext(sharedFolderOwner, {
+          headers: { 'x-internxt-workspace': 'valid-token' },
+          isSharedItem: true,
+          sharingContext: { caller, workspaceId: tokenWorkspaceId },
+        });
+      };
+
+      it('When the sharing token is a personal share, then it should deny access without acting as the workspace', async () => {
+        const context = givenASharedItemRequest(undefined);
+        const spyOnDefaultHandler = jest.spyOn(
+          guard['actionHandlers'],
+          WorkspaceResourcesAction.Default,
+        );
+
+        await expect(guard.canActivate(context)).rejects.toThrow(
+          new ForbiddenException(
+            'This shared item does not belong to this workspace',
+          ),
+        );
+        expect(spyOnDefaultHandler).not.toHaveBeenCalled();
+        expect(context.switchToHttp().getRequest().user).toBe(
+          sharedFolderOwner,
+        );
+      });
+
+      it('When the sharing token belongs to another workspace, then it should deny access', async () => {
+        const context = givenASharedItemRequest(v4());
+
+        await expect(guard.canActivate(context)).rejects.toThrow(
+          new ForbiddenException(
+            'This shared item does not belong to this workspace',
+          ),
+        );
+        expect(context.switchToHttp().getRequest().user).toBe(
+          sharedFolderOwner,
+        );
+      });
+
+      it('When the sharing token is a share of this workspace, then it should check the caller membership and act as the workspace', async () => {
+        const context = givenASharedItemRequest(workspace.id);
+        const spyOnDefaultHandler = jest.spyOn(
+          guard['actionHandlers'],
+          WorkspaceResourcesAction.Default,
+        );
+
+        await expect(guard.canActivate(context)).resolves.toBe(true);
+
+        expect(workspaceUseCases.findUserAndWorkspace).toHaveBeenCalledWith(
+          caller.uuid,
+          workspace.id,
+        );
+        expect(spyOnDefaultHandler).not.toHaveBeenCalled();
+        const request = context.switchToHttp().getRequest();
+        expect(request.user).toEqual(behalfUser);
+        expect(request.requester).toEqual(sharedFolderOwner);
+      });
+
+      it('When the caller is not a member of the workspace, then it should deny access even if the folder owner is', async () => {
+        const context = givenASharedItemRequest(workspace.id);
+        workspaceUseCases.findUserAndWorkspace.mockImplementation(
+          async (userUuid) => ({
+            workspace,
+            workspaceUser:
+              userUuid === sharedFolderOwner.uuid
+                ? newWorkspaceUser({ workspaceId: workspace.id })
+                : null,
+          }),
+        );
+
+        await expect(guard.canActivate(context)).rejects.toThrow(
+          new ForbiddenException('You can not access this workspace'),
+        );
+      });
+    });
   });
 
   describe('hasUserPermissions', () => {
