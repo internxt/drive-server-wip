@@ -563,6 +563,68 @@ describe('Sharing Use Cases', () => {
     });
   });
 
+  describe('isItemInNavigationFolder', () => {
+    const navigationFolder = newFolder();
+
+    it('When the item is a folder, then it should check that folder against the navigation folder', async () => {
+      const folder = newFolder();
+      folderUseCases.isSameOrDirectChildOf.mockResolvedValue(true);
+
+      const result = await sharingService.isItemInNavigationFolder(
+        { itemId: folder.uuid, itemType: 'folder' },
+        navigationFolder.uuid,
+      );
+
+      expect(result).toBe(true);
+      expect(folderUseCases.isSameOrDirectChildOf).toHaveBeenCalledWith(
+        folder.uuid,
+        navigationFolder.uuid,
+      );
+    });
+
+    it('When the item is a file, then it should check the folder that contains it', async () => {
+      const file = newFile();
+      fileRepository.findOneBy.mockResolvedValue(file);
+      folderUseCases.isSameOrDirectChildOf.mockResolvedValue(false);
+
+      const result = await sharingService.isItemInNavigationFolder(
+        { itemId: file.uuid, itemType: 'file' },
+        navigationFolder.uuid,
+      );
+
+      expect(result).toBe(false);
+      expect(fileRepository.findOneBy).toHaveBeenCalledWith({
+        uuid: file.uuid,
+      });
+      expect(folderUseCases.isSameOrDirectChildOf).toHaveBeenCalledWith(
+        file.folderUuid,
+        navigationFolder.uuid,
+      );
+    });
+
+    it('When the file does not exist, then it should return false', async () => {
+      fileRepository.findOneBy.mockResolvedValue(null);
+
+      const result = await sharingService.isItemInNavigationFolder(
+        { itemId: v4(), itemType: 'file' },
+        navigationFolder.uuid,
+      );
+
+      expect(result).toBe(false);
+      expect(folderUseCases.isSameOrDirectChildOf).not.toHaveBeenCalled();
+    });
+
+    it('When the item type is unknown, then it should return false', async () => {
+      const result = await sharingService.isItemInNavigationFolder(
+        { itemId: v4(), itemType: 'workspace' as 'file' },
+        navigationFolder.uuid,
+      );
+
+      expect(result).toBe(false);
+      expect(folderUseCases.isSameOrDirectChildOf).not.toHaveBeenCalled();
+    });
+  });
+
   describe('createSharing', () => {
     const sharing = newSharing();
     const roleId = v4();

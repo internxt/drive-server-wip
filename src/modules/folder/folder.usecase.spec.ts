@@ -752,6 +752,54 @@ describe('FolderUseCases', () => {
     });
   });
 
+  describe('isSameOrDirectChildOf', () => {
+    const parent = newFolder();
+
+    it('When the folder is the parent itself, then it should return true without looking it up', async () => {
+      const result = await service.isSameOrDirectChildOf(
+        parent.uuid,
+        parent.uuid,
+      );
+
+      expect(result).toBe(true);
+      expect(folderRepository.findByUuid).not.toHaveBeenCalled();
+    });
+
+    it('When the folder is a direct child of the parent, then it should return true', async () => {
+      const child = newFolder({ attributes: { parentUuid: parent.uuid } });
+      jest.spyOn(folderRepository, 'findByUuid').mockResolvedValue(child);
+
+      const result = await service.isSameOrDirectChildOf(
+        child.uuid,
+        parent.uuid,
+      );
+
+      expect(result).toBe(true);
+      expect(folderRepository.findByUuid).toHaveBeenCalledWith(child.uuid);
+    });
+
+    it('When the folder is deeper than a direct child, then it should return false', async () => {
+      const child = newFolder({ attributes: { parentUuid: parent.uuid } });
+      const grandchild = newFolder({ attributes: { parentUuid: child.uuid } });
+      jest.spyOn(folderRepository, 'findByUuid').mockResolvedValue(grandchild);
+
+      const result = await service.isSameOrDirectChildOf(
+        grandchild.uuid,
+        parent.uuid,
+      );
+
+      expect(result).toBe(false);
+    });
+
+    it('When the folder does not exist, then it should return false', async () => {
+      jest.spyOn(folderRepository, 'findByUuid').mockResolvedValue(null);
+
+      const result = await service.isSameOrDirectChildOf(v4(), parent.uuid);
+
+      expect(result).toBe(false);
+    });
+  });
+
   describe('move folder', () => {
     const folder = newFolder({ attributes: { userId: userMocked.id } });
     const destinationFolder = newFolder({

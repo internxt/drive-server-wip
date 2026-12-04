@@ -739,6 +739,17 @@ export class WorkspacesController {
     description: 'Created File',
     type: FileDto,
   })
+  @GetDataFromRequest([
+    {
+      sourceKey: 'body',
+      fieldName: 'folderUuid',
+      newFieldName: 'itemId',
+    },
+    {
+      fieldName: 'itemType',
+      value: 'folder',
+    },
+  ])
   @UseGuards(WorkspaceGuard, SharingPermissionsGuard)
   @WorkspaceRequiredAccess(AccessContext.WORKSPACE, WorkspaceRole.MEMBER)
   @RequiredSharingPermissions(SharingActionName.UploadFile)

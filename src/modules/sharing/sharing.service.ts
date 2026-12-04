@@ -23,6 +23,7 @@ import {
   type SharingActionName,
   type SharingAttributes,
   SharingInvite,
+  SharingItemType,
   type SharingRole,
   SharingType,
 } from './sharing.domain';
@@ -1988,6 +1989,33 @@ export class SharingService {
     );
 
     return permissions.some((p) => p.name === action);
+  }
+
+  async isItemInNavigationFolder(
+    item: { itemId: Sharing['itemId']; itemType: Sharing['itemType'] },
+    navigationFolderUuid: Folder['uuid'],
+  ): Promise<boolean> {
+    if (item.itemType === SharingItemType.Folder) {
+      return this.folderUsecases.isSameOrDirectChildOf(
+        item.itemId,
+        navigationFolderUuid,
+      );
+    }
+
+    if (item.itemType !== SharingItemType.File) {
+      return false;
+    }
+
+    const file = await this.fileRepository.findOneBy({ uuid: item.itemId });
+
+    if (!file?.folderUuid) {
+      return false;
+    }
+
+    return this.folderUsecases.isSameOrDirectChildOf(
+      file.folderUuid,
+      navigationFolderUuid,
+    );
   }
 
   async notifyUserSharingRoleUpdated(
