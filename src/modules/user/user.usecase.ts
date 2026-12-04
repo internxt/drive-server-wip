@@ -737,6 +737,35 @@ export class UserUseCases {
     await this.preCreatedUserRepository.deleteByUuid(preCreatedUser.uuid);
   }
 
+  // TODO: remove once pre-created users and users never share the same uuid
+  // Invitations are looked up by uuid, so the account would see them before verifying the email.
+  async detachPreCreatedUserUuidFromUser(
+    email: User['email'],
+    user: User['uuid'],
+  ): Promise<void> {
+    const preCreatedUser =
+      await this.preCreatedUserRepository.findByUsername(email);
+
+    if (preCreatedUser?.uuid !== user) {
+      return;
+    }
+
+    const newUuid = v4();
+
+    await this.preCreatedUserRepository.updateByUuid(user, {
+      uuid: newUuid,
+      status: null,
+      tierId: null,
+    });
+    await this.sharingRepository.updateAllUserSharedWith(user, {
+      sharedWith: newUuid,
+    });
+    await this.workspaceRepository.updateInvitesBy(
+      { invitedUser: user },
+      { invitedUser: newUuid },
+    );
+  }
+
   async replacePreCreatedUser(
     email: string,
     newUserUuid: string,
@@ -2008,6 +2037,23 @@ export class UserUseCases {
     await this.userRepository.updateByUuid(userUuid, {
       emailVerified: true,
     });
+
+    const user = await this.userRepository.findByUuid(userUuid);
+
+    if (!user) {
+      return;
+    }
+
+    const keys = await this.keyServerUseCases.getPublicKeys(user.id);
+
+    if (keys.ecc) {
+      await this.replacePreCreatedUser(
+        user.email,
+        user.uuid,
+        keys.ecc,
+        keys.kyber,
+      );
+    }
   }
 
   async sendAccountEmailVerification(user: User) {
