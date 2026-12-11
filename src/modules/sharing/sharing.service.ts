@@ -118,6 +118,13 @@ export class PasswordNeededError extends ForbiddenException {
   }
 }
 
+export interface PublicSharedFileDownloadAccess {
+  bucket: string;
+  fileId: string;
+  encryptionKey: string;
+  token: string;
+}
+
 export type SharingInfo = Pick<
   User,
   'name' | 'lastname' | 'uuid' | 'avatar' | 'email'
@@ -593,6 +600,144 @@ export class SharingService {
     )) as FileWithSharedInfo[];
 
     return { ...meta, items, encryptionKey: null };
+  }
+
+  /**
+   * Every folder from the file's folder up to and including the shared root must be
+   * present and neither trashed nor removed.
+   */
+  private isReachableFromSharedRoot(
+    ancestors: Folder[],
+    file: File,
+    sharedRootUuid: Folder['uuid'],
+  ): boolean {
+    const byUuid = new Map(ancestors.map((folder) => [folder.uuid, folder]));
+    let current = byUuid.get(file.folderUuid);
+
+    while (current && !current.isTrashed() && !current.isRemoved()) {
+      if (current.uuid === sharedRootUuid) {
+        return true;
+      }
+      byUuid.delete(current.uuid);
+      current = byUuid.get(current.parentUuid);
+    }
+
+    return false;
+  }
+
+  private async getFileForPublicDownloadAccess(
+    sharingId: Sharing['id'],
+    fileUuid: File['uuid'],
+    accessToken?: string,
+  ) {
+    const sharing = await this.sharingRepository.findOneSharing({
+      id: sharingId,
+    });
+
+    if (!sharing?.isPublic() || sharing.itemType !== 'folder') {
+      throw new NotFoundException();
+    }
+
+    this.assertPublicFolderAccessIsGranted(sharing, accessToken);
+
+    const owner = await this.usersUsecases.getUser(sharing.ownerId);
+    const file = await this.fileRepository.findByUuid(fileUuid, owner.id);
+
+    if (file?.status !== FileStatus.EXISTS) {
+      throw new NotFoundException();
+    }
+
+    const ancestors = await this.folderUsecases.getFolderAncestors(
+      owner,
+      file.folderUuid,
+    );
+
+    if (!this.isReachableFromSharedRoot(ancestors, file, sharing.itemId)) {
+      throw new NotFoundException();
+    }
+
+    const network = this.bridgeService.createNetworkEnvironment(
+      owner.bridgeUser,
+      owner.userId,
+    );
+
+    return { sharing, file, network };
+  }
+
+  private async buildPublicDownloadAccess(
+    sharing: Sharing,
+    keyFile: File,
+    code: string,
+    network: ReturnType<BridgeService['createNetworkEnvironment']>,
+  ): Promise<PublicSharedFileDownloadAccess> {
+    const [encryptionKey, token] = await Promise.all([
+      this.fileUsecases.getEncryptionKeyFromFile(
+        keyFile,
+        sharing.encryptionKey,
+        code,
+        network,
+        sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
+      ),
+      network.createFileToken(keyFile.bucket, keyFile.fileId, 'PULL'),
+    ]);
+
+    return {
+      bucket: keyFile.bucket,
+      fileId: keyFile.fileId,
+      encryptionKey,
+      token,
+    };
+  }
+
+  async getPublicSharedFileDownloadAccess(
+    sharingId: Sharing['id'],
+    fileUuid: File['uuid'],
+    code: string,
+    accessToken?: string,
+  ): Promise<PublicSharedFileDownloadAccess> {
+    const { sharing, file, network } =
+      await this.getFileForPublicDownloadAccess(
+        sharingId,
+        fileUuid,
+        accessToken,
+      );
+
+    if (file.isEmpty()) {
+      throw new NotFoundException();
+    }
+
+    return this.buildPublicDownloadAccess(sharing, file, code, network);
+  }
+
+  async getPublicSharedThumbnailDownloadAccess(
+    sharingId: Sharing['id'],
+    fileUuid: File['uuid'],
+    code: string,
+    accessToken?: string,
+  ): Promise<PublicSharedFileDownloadAccess> {
+    const { sharing, file, network } =
+      await this.getFileForPublicDownloadAccess(
+        sharingId,
+        fileUuid,
+        accessToken,
+      );
+
+    const thumbnail = await this.fileUsecases.getFirstThumbnail(file.uuid);
+
+    if (!thumbnail) {
+      throw new NotFoundException();
+    }
+
+    return this.buildPublicDownloadAccess(
+      sharing,
+      File.build({
+        ...file,
+        bucket: thumbnail.bucketId,
+        fileId: thumbnail.bucketFile,
+      }),
+      code,
+      network,
+    );
   }
 
   private async getAuthorizedPublicFolder(

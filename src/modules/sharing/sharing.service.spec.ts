@@ -40,10 +40,17 @@ import {
   SharingItemType,
   SharingType,
 } from './sharing.domain';
-import { FileStatus, type FileAttributes } from '../file/file.domain';
+import {
+  type File,
+  FileStatus,
+  type FileAttributes,
+} from '../file/file.domain';
+import { type Folder } from '../folder/folder.domain';
 import { SharingNotFoundException } from './exception/sharing-not-found.exception';
 import { SharingAccessTokenInvalidException } from './exception/sharing-access-token-invalid.exception';
 import { type GetInviteDto } from './dto/get-invites.dto';
+import { type Environment } from '@internxt/inxt-js';
+import { type Thumbnail } from '../thumbnail/thumbnail.domain';
 import { type BridgeService } from '../../externals/bridge/bridge.service';
 import { MailerService } from '../../externals/mailer/mailer.service';
 
@@ -3972,6 +3979,328 @@ describe('Sharing Use Cases', () => {
         ).rejects.toThrow(SharingAccessTokenInvalidException);
         expect(fileUsecases.getFiles).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('public shared file download access', () => {
+    const owner = newUser();
+    const rootFolder = newFolder({ owner });
+    const linkCode = 'link-code';
+    const password = 'link-password';
+    const file = newFile({
+      owner,
+      folder: rootFolder,
+      attributes: { size: BigInt(10), bucket: 'bucket', fileId: 'network-id' },
+    });
+    const thumbnail = {
+      bucketId: 'thumb-bucket',
+      bucketFile: 'thumb-file',
+    } as Thumbnail;
+    const network = createMock<Environment>();
+    const trashed = { deleted: true, deletedAt: new Date() };
+    const removed = { removed: true, removedAt: new Date() };
+
+    const newPublicSharing = (encryptedPassword?: string) =>
+      newSharing({
+        owner,
+        item: rootFolder,
+        sharingType: SharingType.Public,
+        encryptedPassword,
+      });
+
+    const arrange = (
+      overrides: {
+        sharing?: Sharing | null;
+        file?: File | null;
+        ancestors?: Folder[];
+        thumbnail?: Thumbnail | null;
+      } = {},
+    ) => {
+      const sharing =
+        overrides.sharing === undefined
+          ? newPublicSharing()
+          : overrides.sharing;
+      sharingRepository.findOneSharing.mockResolvedValue(sharing);
+      usersUsecases.getUser.mockResolvedValue(owner);
+      fileRepository.findByUuid.mockResolvedValue(
+        overrides.file === undefined ? file : overrides.file,
+      );
+      folderUseCases.getFolderAncestors.mockResolvedValue(
+        overrides.ancestors ?? [rootFolder],
+      );
+      fileUsecases.getFirstThumbnail.mockResolvedValue(
+        overrides.thumbnail === undefined ? thumbnail : overrides.thumbnail,
+      );
+      fileUsecases.getEncryptionKeyFromFile.mockResolvedValue('file-key');
+      network.createFileToken.mockResolvedValue('pull-token');
+      bridgeService.createNetworkEnvironment.mockReturnValue(network);
+      return sharing;
+    };
+
+    const getAccessToken = async (protectedSharing: Sharing) => {
+      folderUseCases.getByUuid.mockResolvedValue(rootFolder);
+      sharingRepository.findOneSharing.mockResolvedValueOnce(protectedSharing);
+      const { accessToken } = await sharingService.getPublicSharingById(
+        protectedSharing.id,
+        linkCode,
+        password,
+      );
+      return accessToken;
+    };
+
+    beforeEach(() => {
+      network.createFileToken.mockClear();
+    });
+
+    describe.each([
+      ['getPublicSharedFileDownloadAccess'],
+      ['getPublicSharedThumbnailDownloadAccess'],
+    ] as const)('%s', (method) => {
+      const requestAccess = (sharing: Sharing, accessToken?: string) =>
+        sharingService[method](sharing.id, file.uuid, linkCode, accessToken);
+
+      test.each([
+        ['is private', () => newSharing({ owner, item: rootFolder })],
+        [
+          'is a file sharing',
+          () => {
+            const fileSharing = newPublicSharing();
+            fileSharing.itemType = 'file';
+            return fileSharing;
+          },
+        ],
+      ])(
+        'When the sharing %s, then it throws not found and mints nothing',
+        async (_label, buildSharing) => {
+          const sharing = arrange({ sharing: buildSharing() });
+
+          await expect(requestAccess(sharing)).rejects.toThrow(
+            NotFoundException,
+          );
+          expect(network.createFileToken).not.toHaveBeenCalled();
+        },
+      );
+
+      it('When the sharing does not exist, then it throws not found', async () => {
+        arrange({ sharing: null });
+
+        await expect(requestAccess(newPublicSharing())).rejects.toThrow(
+          NotFoundException,
+        );
+      });
+
+      describe('When the sharing is password protected', () => {
+        const protectedSharing = newPublicSharing(
+          aes.encrypt(password, linkCode),
+        );
+
+        it('When the link was unlocked, then it returns the access', async () => {
+          arrange({ sharing: protectedSharing });
+          const accessToken = await getAccessToken(protectedSharing);
+          arrange({ sharing: protectedSharing });
+
+          const result = await requestAccess(protectedSharing, accessToken);
+
+          expect(result.token).toBe('pull-token');
+        });
+
+        it('When no access token is sent, then it throws access token invalid and mints nothing', async () => {
+          arrange({ sharing: protectedSharing });
+
+          await expect(requestAccess(protectedSharing)).rejects.toThrow(
+            SharingAccessTokenInvalidException,
+          );
+          expect(network.createFileToken).not.toHaveBeenCalled();
+        });
+
+        it('When the access token was issued for another link, then it throws access token invalid and mints nothing', async () => {
+          const otherSharing = newPublicSharing(
+            aes.encrypt(password, linkCode),
+          );
+          const accessToken = await getAccessToken(otherSharing);
+          arrange({ sharing: protectedSharing });
+
+          await expect(
+            requestAccess(protectedSharing, accessToken),
+          ).rejects.toThrow(SharingAccessTokenInvalidException);
+          expect(network.createFileToken).not.toHaveBeenCalled();
+        });
+
+        it('When the access token has expired, then it throws access token invalid and mints nothing', async () => {
+          const accessToken = await getAccessToken(protectedSharing);
+          arrange({ sharing: protectedSharing });
+          jest
+            .spyOn(Date, 'now')
+            .mockReturnValue(Time.dateWithTimeAdded(25, 'hour').getTime());
+
+          await expect(
+            requestAccess(protectedSharing, accessToken),
+          ).rejects.toThrow(SharingAccessTokenInvalidException);
+          expect(network.createFileToken).not.toHaveBeenCalled();
+          jest.restoreAllMocks();
+        });
+      });
+
+      it('When the file does not exist, then it throws not found', async () => {
+        const sharing = arrange({ file: null });
+
+        await expect(requestAccess(sharing)).rejects.toThrow(NotFoundException);
+      });
+
+      test.each([FileStatus.TRASHED, FileStatus.DELETED])(
+        'When the file inside the shared folder is %s, then it throws not found and mints nothing',
+        async (status) => {
+          const sharing = arrange({
+            file: newFile({
+              owner,
+              folder: rootFolder,
+              attributes: { status },
+            }),
+          });
+
+          await expect(requestAccess(sharing)).rejects.toThrow(
+            NotFoundException,
+          );
+          expect(network.createFileToken).not.toHaveBeenCalled();
+        },
+      );
+
+      it('When the file is outside the shared folder, then it throws not found and mints nothing', async () => {
+        const sharing = arrange({ ancestors: [newFolder({ owner })] });
+
+        await expect(requestAccess(sharing)).rejects.toThrow(NotFoundException);
+        expect(network.createFileToken).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        ['an intermediate folder is trashed', false, trashed],
+        ['the shared root is trashed', true, trashed],
+        ['an intermediate folder is removed', false, removed],
+        ['the shared root is removed', true, removed],
+      ])(
+        'When %s, then it throws not found and mints nothing',
+        async (_label, isRoot, attributes) => {
+          const root = newFolder({
+            owner,
+            attributes: {
+              uuid: rootFolder.uuid,
+              ...(isRoot ? attributes : {}),
+            },
+          });
+          const middle = newFolder({
+            owner,
+            attributes: {
+              parentUuid: root.uuid,
+              ...(isRoot ? {} : attributes),
+            },
+          });
+          const leaf = newFolder({
+            owner,
+            attributes: { parentUuid: middle.uuid },
+          });
+          const sharing = arrange({
+            file: newFile({ owner, folder: leaf }),
+            ancestors: [leaf, middle, root],
+          });
+
+          await expect(requestAccess(sharing)).rejects.toThrow(
+            NotFoundException,
+          );
+          expect(network.createFileToken).not.toHaveBeenCalled();
+        },
+      );
+
+      it('When the file is nested below the shared root, then it returns the access', async () => {
+        const middle = newFolder({
+          owner,
+          attributes: { parentUuid: rootFolder.uuid },
+        });
+        const leaf = newFolder({
+          owner,
+          attributes: { parentUuid: middle.uuid },
+        });
+        const nestedFile = newFile({ owner, folder: leaf });
+        const sharing = arrange({
+          file: nestedFile,
+          ancestors: [leaf, middle, rootFolder],
+        });
+
+        const result = await requestAccess(sharing);
+
+        expect(result.token).toBe('pull-token');
+        expect(folderUseCases.getFolderAncestors).toHaveBeenCalledWith(
+          owner,
+          leaf.uuid,
+        );
+      });
+
+      it('When the file is inside the shared folder, then it returns only bucket, file id, key and token', async () => {
+        const sharing = arrange();
+        const isThumbnail = method === 'getPublicSharedThumbnailDownloadAccess';
+
+        const result = await requestAccess(sharing);
+
+        expect(result).toStrictEqual({
+          bucket: isThumbnail ? thumbnail.bucketId : file.bucket,
+          fileId: isThumbnail ? thumbnail.bucketFile : file.fileId,
+          encryptionKey: 'file-key',
+          token: 'pull-token',
+        });
+        expect(network.createFileToken).toHaveBeenCalledWith(
+          result.bucket,
+          result.fileId,
+          'PULL',
+        );
+        expect(fileRepository.findByUuid).toHaveBeenCalledWith(
+          file.uuid,
+          owner.id,
+        );
+        expect(folderUseCases.getFolderAncestors).toHaveBeenCalledWith(
+          owner,
+          file.folderUuid,
+        );
+        expect(fileUsecases.getEncryptionKeyFromFile).toHaveBeenCalledWith(
+          expect.objectContaining({
+            bucket: result.bucket,
+            fileId: result.fileId,
+          }),
+          sharing.encryptionKey,
+          linkCode,
+          network,
+          sharing.encryptionAlgorithm === 'inxt-v3',
+        );
+      });
+    });
+
+    it('When the file is empty, then file download access throws not found and mints nothing', async () => {
+      const emptyFile = newFile({
+        owner,
+        folder: rootFolder,
+        attributes: { size: BigInt(0) },
+      });
+      const sharing = arrange({ file: emptyFile });
+
+      await expect(
+        sharingService.getPublicSharedFileDownloadAccess(
+          sharing.id,
+          emptyFile.uuid,
+          linkCode,
+        ),
+      ).rejects.toThrow(NotFoundException);
+      expect(network.createFileToken).not.toHaveBeenCalled();
+    });
+
+    it('When the file has no thumbnail, then thumbnail download access throws not found and mints nothing', async () => {
+      const sharing = arrange({ thumbnail: null });
+
+      await expect(
+        sharingService.getPublicSharedThumbnailDownloadAccess(
+          sharing.id,
+          file.uuid,
+          linkCode,
+        ),
+      ).rejects.toThrow(NotFoundException);
+      expect(network.createFileToken).not.toHaveBeenCalled();
     });
   });
 
