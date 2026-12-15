@@ -29,7 +29,6 @@ import { type SequelizeSharingRepository } from './sharing.repository';
 import { type FolderUseCases } from '../folder/folder.usecase';
 import { type FileUseCases } from '../file/file.usecase';
 import { type UserUseCases } from '../user/user.usecase';
-import { type SequelizeUserReferralsRepository } from '../user/user-referrals.repository';
 import { type SequelizeFileRepository } from '../file/file.repository';
 import {
   type Role,
@@ -66,7 +65,6 @@ describe('Sharing Use Cases', () => {
   let folderUseCases: DeepMocked<FolderUseCases>;
   let fileUsecases: DeepMocked<FileUseCases>;
   let usersUsecases: DeepMocked<UserUseCases>;
-  let userReferralsRepository: DeepMocked<SequelizeUserReferralsRepository>;
   let config: DeepMocked<ConfigService>;
   let bridgeService: DeepMocked<BridgeService>;
 
@@ -76,7 +74,6 @@ describe('Sharing Use Cases', () => {
     folderUseCases = createMock<FolderUseCases>();
     fileUsecases = createMock<FileUseCases>();
     usersUsecases = createMock<UserUseCases>();
-    userReferralsRepository = createMock<SequelizeUserReferralsRepository>();
     config = createMock<ConfigService>();
     bridgeService = createMock<BridgeService>();
 
@@ -104,7 +101,6 @@ describe('Sharing Use Cases', () => {
       folderUseCases,
       usersUsecases,
       config,
-      userReferralsRepository,
       bridgeService,
     );
   });
@@ -2142,7 +2138,6 @@ describe('Sharing Use Cases', () => {
       folderUseCases.getByUuid.mockResolvedValue(folder);
       sharingRepository.findOneSharingBy.mockResolvedValue(null);
       sharingRepository.createSharing.mockResolvedValue(expect.any(Object));
-      userReferralsRepository.applyUserReferral.mockResolvedValue();
 
       const result = await sharingService.createPublicSharing(
         owner,
@@ -2203,7 +2198,6 @@ describe('Sharing Use Cases', () => {
       fileUsecases.getByUuid.mockResolvedValue(file);
       sharingRepository.findOneSharingBy.mockResolvedValue(null);
       sharingRepository.createSharing.mockResolvedValue(expect.any(Object));
-      userReferralsRepository.applyUserReferral.mockResolvedValue();
 
       await sharingService.createPublicSharing(owner, fileDto);
 

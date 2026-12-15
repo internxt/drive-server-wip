@@ -7,7 +7,6 @@ import {
   InvalidReferralCodeError,
   MailLimitReachedException,
   UserUseCases,
-  ReferralsNotAvailableError,
   UserAlreadyRegisteredError,
 } from './user.usecase';
 import { ACCOUNT_SETUP_TOKEN_ACTION } from './account-setup-link';
@@ -97,7 +96,6 @@ import { NotificationService } from '../../externals/notifications/notification.
 import { SharingInvite } from '../sharing/sharing.domain';
 import { aes } from '@internxt/lib';
 import { WorkspacesUsecases } from '../workspaces/workspaces.usecase';
-import { PaymentsService } from '../../externals/payments/payments.service';
 import * as jwtLibrary from '../../lib/jwt';
 import { JsonWebTokenError, sign as signJwt } from 'jsonwebtoken';
 import { type LegacyRecoverAccountDto } from './dto/legacy-recover-account.dto';
@@ -149,7 +147,6 @@ describe('User use cases', () => {
   let preCreatedUsersRepository: SequelizePreCreatedUsersRepository;
   let asymmetricEncryptionService: AsymmetricEncryptionService;
   let workspaceUseCases: WorkspacesUsecases;
-  let paymentsService: DeepMocked<PaymentsService>;
   let referralsRepository: SequelizeReferralRepository;
   let userReferralsRepository: SequelizeUserReferralsRepository;
   let notificationService: NotificationService;
@@ -249,9 +246,6 @@ describe('User use cases', () => {
       AsymmetricEncryptionService,
     );
     workspaceUseCases = moduleRef.get<WorkspacesUsecases>(WorkspacesUsecases);
-    paymentsService = moduleRef.get<PaymentsService>(
-      PaymentsService,
-    ) as DeepMocked<PaymentsService>;
     referralsRepository = moduleRef.get<SequelizeReferralRepository>(
       SequelizeReferralRepository,
     );
@@ -1458,54 +1452,6 @@ describe('User use cases', () => {
       expect(userRepository.updateByUuid).toHaveBeenCalledWith(
         userUuid,
         payload,
-      );
-    });
-  });
-
-  describe('logReferralError', () => {
-    it('When an undefined error is logged, then it should log error message for undefined error', () => {
-      const userId = v4();
-
-      userUseCases.logReferralError(userId, new Error());
-
-      expect(loggerMock.error).toHaveBeenCalledWith(
-        '[STORAGE]: ERROR message undefined applying referral for user %s',
-        userId,
-      );
-    });
-
-    it('When a ReferralsNotAvailableError is logged, then it should not log anything', () => {
-      const userId = v4();
-      const error = new ReferralsNotAvailableError();
-
-      userUseCases.logReferralError(userId, error);
-
-      expect(loggerMock.error).not.toHaveBeenCalled();
-    });
-
-    it('When another error is logged, then it should log error message for other errors', () => {
-      const userId = v4();
-      const errorMessage = 'Some error occurred';
-
-      userUseCases.logReferralError(userId, new Error(errorMessage));
-
-      expect(loggerMock.error).toHaveBeenCalledWith(
-        '[STORAGE]: ERROR applying referral for user %s: %s',
-        userId,
-        errorMessage,
-      );
-    });
-
-    it('When a non-Error object is logged, Then it should log "Unknown error"', () => {
-      const userId = v4();
-      const error = 'This is a string error';
-
-      userUseCases.logReferralError(userId, error);
-
-      expect(loggerMock.error).toHaveBeenCalledWith(
-        '[STORAGE]: ERROR applying referral for user %s: %s',
-        userId,
-        'Unknown error',
       );
     });
   });
@@ -5939,75 +5885,6 @@ describe('User use cases', () => {
     });
   });
 
-  describe('hasUserBeenSubscribedAnyTime', () => {
-    it('When user has active subscription, then it returns true', async () => {
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(true);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(0);
-
-      const result = await userUseCases.hasUserBeenSubscribedAnyTime(
-        user.email,
-        user.bridgeUser,
-        user.userId,
-      );
-
-      expect(result).toBe(true);
-    });
-
-    it('When user has no subscription but has lifetime plan, then it returns true', async () => {
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(false);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(10737418240 + 1);
-
-      const result = await userUseCases.hasUserBeenSubscribedAnyTime(
-        user.email,
-        user.bridgeUser,
-        user.userId,
-      );
-
-      expect(result).toBe(true);
-    });
-
-    it('When user has no subscription and free plan, then it returns false', async () => {
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(false);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(10737418240);
-
-      const result = await userUseCases.hasUserBeenSubscribedAnyTime(
-        user.email,
-        user.bridgeUser,
-        user.userId,
-      );
-
-      expect(result).toBe(false);
-    });
-  });
-
-  describe('hasReferralsProgram', () => {
-    it('When user has never been subscribed, then referrals program is available', async () => {
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(false);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(0);
-
-      const result = await userUseCases.hasReferralsProgram(
-        user.email,
-        user.bridgeUser,
-        user.userId,
-      );
-
-      expect(result).toBe(true);
-    });
-
-    it('When user has been subscribed, then referrals program is not available', async () => {
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(true);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(0);
-
-      const result = await userUseCases.hasReferralsProgram(
-        user.email,
-        user.bridgeUser,
-        user.userId,
-      );
-
-      expect(result).toBe(false);
-    });
-  });
-
   describe('createUserReferrals', () => {
     it('When enabled referrals exist, then user referrals are created for each step', async () => {
       const referrals = [
@@ -6079,136 +5956,6 @@ describe('User use cases', () => {
     });
   });
 
-  describe('applyReferral', () => {
-    const mockUser = newUser();
-
-    it('When referral does not exist, then it fails', async () => {
-      jest.spyOn(referralsRepository, 'findOne').mockResolvedValue(null);
-
-      await expect(
-        userUseCases.applyReferral(mockUser.id, ReferralKey.InviteFriends),
-      ).rejects.toThrow();
-    });
-
-    it('When user does not exist, then it fails', async () => {
-      jest
-        .spyOn(referralsRepository, 'findOne')
-        .mockResolvedValue({ id: 1 } as any);
-      jest.spyOn(userRepository, 'findById').mockResolvedValue(null);
-
-      await expect(
-        userUseCases.applyReferral(mockUser.id, ReferralKey.InviteFriends),
-      ).rejects.toThrow();
-    });
-
-    it('When no pending referral exists for user, then it returns without applying', async () => {
-      jest
-        .spyOn(referralsRepository, 'findOne')
-        .mockResolvedValue({ id: 1 } as any);
-      jest.spyOn(userRepository, 'findById').mockResolvedValue(mockUser);
-      jest
-        .spyOn(userReferralsRepository, 'findOneWhere')
-        .mockResolvedValue(null);
-
-      await userUseCases.applyReferral(mockUser.id, ReferralKey.InviteFriends);
-
-      expect(userReferralsRepository.findOneWhere).toHaveBeenCalledWith({
-        userId: mockUser.id,
-        referralId: 1,
-        applied: false,
-      });
-    });
-
-    it('When user has no referrals program, then it fails', async () => {
-      const referral = { id: 1, type: 'storage', credit: 1024 };
-      const userReferral = { id: 10 };
-      jest
-        .spyOn(referralsRepository, 'findOne')
-        .mockResolvedValue(referral as any);
-      jest.spyOn(userRepository, 'findById').mockResolvedValue(mockUser);
-      jest
-        .spyOn(userReferralsRepository, 'findOneWhere')
-        .mockResolvedValue(userReferral as any);
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(true);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(0);
-
-      await expect(
-        userUseCases.applyReferral(mockUser.id, ReferralKey.InviteFriends),
-      ).rejects.toThrow(ReferralsNotAvailableError);
-    });
-
-    it('When referral is valid and program is available, then it applies the referral', async () => {
-      const referral = {
-        id: 1,
-        key: ReferralKey.InviteFriends,
-        type: 'storage',
-        credit: 1024,
-      };
-      const userReferral = { id: 10 };
-      jest
-        .spyOn(referralsRepository, 'findOne')
-        .mockResolvedValue(referral as any);
-      jest.spyOn(userRepository, 'findById').mockResolvedValue(mockUser);
-      jest
-        .spyOn(userReferralsRepository, 'findOneWhere')
-        .mockResolvedValue(userReferral as any);
-      jest.spyOn(paymentsService, 'hasSubscriptions').mockResolvedValue(false);
-      jest.spyOn(bridgeService, 'getLimit').mockResolvedValue(0);
-      jest
-        .spyOn(userReferralsRepository, 'updateReferralById')
-        .mockResolvedValue(undefined);
-      jest.spyOn(bridgeService, 'addStorage').mockResolvedValue(undefined);
-      jest.spyOn(notificationService, 'add').mockReturnValue(undefined);
-
-      process.env.GATEWAY_USER = 'user';
-      process.env.GATEWAY_PASS = 'pass';
-
-      await userUseCases.applyReferral(
-        mockUser.id,
-        ReferralKey.InviteFriends,
-        'referred-uuid',
-      );
-
-      expect(userReferralsRepository.updateReferralById).toHaveBeenCalledWith(
-        10,
-        { applied: true, referred: 'referred-uuid' },
-      );
-      expect(notificationService.add).toHaveBeenCalled();
-    });
-  });
-
-  describe('redeemUserReferral', () => {
-    it('When type is storage and gateway credentials exist, then storage is added', async () => {
-      jest.spyOn(bridgeService, 'addStorage').mockResolvedValue(undefined);
-      process.env.GATEWAY_USER = 'user';
-      process.env.GATEWAY_PASS = 'pass';
-
-      await userUseCases.redeemUserReferral(
-        user.uuid,
-        user.userId,
-        'storage',
-        1024,
-      );
-
-      expect(bridgeService.addStorage).toHaveBeenCalledWith(user.uuid, 1024);
-    });
-
-    it('When type is storage but gateway credentials are missing, then storage is not added', async () => {
-      jest.spyOn(bridgeService, 'addStorage').mockResolvedValue(undefined);
-      delete process.env.GATEWAY_USER;
-      delete process.env.GATEWAY_PASS;
-
-      await userUseCases.redeemUserReferral(
-        user.uuid,
-        user.userId,
-        'storage',
-        1024,
-      );
-
-      expect(bridgeService.addStorage).not.toHaveBeenCalled();
-    });
-  });
-
   describe('applyReferralIfHasReferrer', () => {
     it('When referrer does not exist, then it fails', async () => {
       jest.spyOn(userRepository, 'findByReferralCode').mockResolvedValue(null);
@@ -6222,7 +5969,7 @@ describe('User use cases', () => {
       ).rejects.toThrow(InvalidReferralCodeError);
     });
 
-    it('When referrer exists, then invitation is accepted and referral applied', async () => {
+    it('When referrer exists, then the referrer is notified and no referral reward is applied', async () => {
       const referrer = newUser();
       jest
         .spyOn(userRepository, 'findByReferralCode')
@@ -6231,38 +5978,36 @@ describe('User use cases', () => {
       jest
         .spyOn(sharedWorkspaceRepository, 'updateByHostAndGuest')
         .mockResolvedValue(undefined);
-      jest.spyOn(referralsRepository, 'findOne').mockResolvedValue(null);
+      jest.spyOn(referralsRepository, 'findOne');
 
-      await expect(
-        userUseCases.applyReferralIfHasReferrer(
-          user.uuid,
-          user.email,
-          'valid-code',
-        ),
-      ).rejects.toThrow();
+      await userUseCases.applyReferralIfHasReferrer(
+        user.uuid,
+        user.email,
+        'valid-code',
+      );
 
       expect(userRepository.findByReferralCode).toHaveBeenCalledWith(
         'valid-code',
       );
       expect(notificationService.add).toHaveBeenCalled();
+      expect(referralsRepository.findOne).not.toHaveBeenCalled();
     });
   });
 
   describe('invitationAccepted', () => {
-    it('When invitation is accepted, then workspace is updated and referral is applied', async () => {
+    it('When invitation is accepted, then workspace is updated and no referral reward is applied', async () => {
       const referrer = newUser();
       jest
         .spyOn(sharedWorkspaceRepository, 'updateByHostAndGuest')
         .mockResolvedValue(undefined);
-      jest.spyOn(referralsRepository, 'findOne').mockResolvedValue(null);
+      jest.spyOn(referralsRepository, 'findOne');
 
-      await expect(
-        userUseCases.invitationAccepted(referrer.id, {
-          email: user.email,
-          uuid: user.uuid,
-        }),
-      ).rejects.toThrow();
+      await userUseCases.invitationAccepted(referrer.id, {
+        email: user.email,
+        uuid: user.uuid,
+      });
 
+      expect(referralsRepository.findOne).not.toHaveBeenCalled();
       expect(
         sharedWorkspaceRepository.updateByHostAndGuest,
       ).toHaveBeenCalledWith(referrer.id, user.email);
