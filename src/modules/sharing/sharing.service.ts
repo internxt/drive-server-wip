@@ -53,7 +53,7 @@ import {
 import { type GetInviteDto, type GetInvitesDto } from './dto/get-invites.dto';
 import { ConfigService } from '@nestjs/config';
 import { MailerService } from '../../externals/mailer/mailer.service';
-import { Sign, signWithExpiry } from '../../middlewares/passport';
+import { signWithExpiry } from '../../middlewares/passport';
 import { type CreateSharingDto } from './dto/create-sharing.dto';
 import { aes } from '@internxt/lib';
 import { BridgeService } from '../../externals/bridge/bridge.service';
@@ -1131,10 +1131,6 @@ export class SharingService {
     const createdInvite = await this.sharingRepository.createInvite(invite);
 
     if (createInviteDto.notifyUser && !isUserPreCreated) {
-      const authToken = Sign(
-        this.usersUsecases.getNewTokenPayload(userJoining),
-        this.configService.get('secrets.jwt'),
-      );
       new MailerService(this.configService)
         .sendInvitationToSharingReceivedEmail(
           user.email,
@@ -1143,10 +1139,10 @@ export class SharingService {
           {
             acceptUrl: `${this.configService.get(
               'clients.drive.web',
-            )}/sharings/${createdInvite.id}/accept?token=${authToken}`,
+            )}/sharings/${createdInvite.id}/accept`,
             declineUrl: `${this.configService.get(
               'clients.drive.web',
-            )}/sharings/${createdInvite.id}/decline?token=${authToken}`,
+            )}/sharings/${createdInvite.id}/decline`,
             message: createInviteDto.notificationMessage || '',
           },
         )

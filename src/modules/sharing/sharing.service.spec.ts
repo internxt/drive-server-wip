@@ -1758,6 +1758,32 @@ describe('Sharing Use Cases', () => {
       });
     });
 
+    it('When owner invites an existing user and notifies them, then the email links only identify the invitation', async () => {
+      const createdInvite = newSharingInvite({ sharedWith: inviteeUser.uuid });
+      usersUsecases.findByEmail.mockResolvedValue(inviteeUser);
+      usersUsecases.findPreCreatedByEmail.mockResolvedValue(null);
+      sharingRepository.getInviteByItemAndUser.mockResolvedValue(null);
+      sharingRepository.findOneSharing.mockResolvedValue(null);
+      folderUseCases.getByUuid.mockResolvedValue(folder);
+      sharingRepository.getSharingsCountBy.mockResolvedValue(10);
+      sharingRepository.getInvitesCountBy.mockResolvedValue(20);
+      sharingRepository.createInvite.mockResolvedValue(createdInvite);
+
+      await sharingService.createInvite(owner, {
+        ...createInviteDto,
+        notifyUser: true,
+      });
+
+      const mailer = (MailerService as unknown as jest.Mock).mock.results.at(
+        -1,
+      ).value;
+      const [, , , { acceptUrl, declineUrl }] =
+        mailer.sendInvitationToSharingReceivedEmail.mock.calls[0];
+      const invitationUrl = `https://drive.internxt.com/sharings/${createdInvite.id}`;
+      expect(acceptUrl).toBe(`${invitationUrl}/accept`);
+      expect(declineUrl).toBe(`${invitationUrl}/decline`);
+    });
+
     it('When owner tries to share with themselves, then it throws OwnerCannotBeSharedWithError', async () => {
       const selfInviteDto = { ...createInviteDto, sharedWith: owner.email };
 

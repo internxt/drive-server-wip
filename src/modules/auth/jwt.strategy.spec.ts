@@ -27,6 +27,10 @@ describe('Jwt strategy', () => {
       moduleRef.get<CacheManagerService>(CacheManagerService);
     featureLimitService =
       moduleRef.get<FeatureLimitService>(FeatureLimitService);
+
+    jest
+      .spyOn(cacheManagerService, 'isJwtBlacklisted')
+      .mockResolvedValue(false);
   });
 
   it('When token is old version, then fail', async () => {
@@ -39,7 +43,11 @@ describe('Jwt strategy', () => {
     jest.spyOn(userUseCases, 'getUser').mockResolvedValue(null);
 
     await expect(
-      strategy.validate({ payload: { uuid: 'anyUuid' } }),
+      strategy.validate({
+        payload: { uuid: 'anyUuid' },
+        sub: 'anyUuid',
+        jti: v4(),
+      }),
     ).rejects.toThrow(UnauthorizedException);
   });
 
@@ -53,7 +61,12 @@ describe('Jwt strategy', () => {
     jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
 
     await expect(
-      strategy.validate({ payload: { uuid: 'anyUuid' }, iat: tokenIat }),
+      strategy.validate({
+        payload: { uuid: 'anyUuid' },
+        sub: 'anyUuid',
+        jti: v4(),
+        iat: tokenIat,
+      }),
     ).rejects.toThrow(UnauthorizedException);
   });
 
@@ -68,6 +81,8 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: 'anyUuid' },
+      sub: 'anyUuid',
+      jti: v4(),
       iat: tokenIat,
     });
     expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
@@ -82,6 +97,8 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: 'anyUuid' },
+      sub: 'anyUuid',
+      jti: v4(),
       iat: tokenIat,
     });
     expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
@@ -108,6 +125,8 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: anyUuid },
+      sub: anyUuid,
+      jti: v4(),
       iat: tokenIat,
     });
     expect(result).toEqual([owner, { platform: undefined }]);
@@ -127,6 +146,7 @@ describe('Jwt strategy', () => {
     await expect(
       strategy.validate({
         payload: { uuid: user.uuid },
+        sub: user.uuid,
         jti,
         iat: getTokenDefaultIat(),
       }),
@@ -145,6 +165,7 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: user.uuid },
+      sub: user.uuid,
       jti,
       iat: getTokenDefaultIat(),
     });
@@ -153,23 +174,18 @@ describe('Jwt strategy', () => {
     expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
   });
 
-  it('When token has no jti, then skip blacklist check and continue validation', async () => {
+  it('When the token comes from an invitation email, then it is rejected before looking for the user', async () => {
     const user = newUser();
-    user.lastPasswordChangedAt = null;
+    const getUserSpy = jest.spyOn(userUseCases, 'getUser');
 
-    jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
-    const isBlacklistedSpy = jest.spyOn(
-      cacheManagerService,
-      'isJwtBlacklisted',
-    );
+    await expect(
+      strategy.validate({
+        payload: { uuid: user.uuid, email: user.email },
+        iat: getTokenDefaultIat(),
+      }),
+    ).rejects.toThrow(UnauthorizedException);
 
-    const result = await strategy.validate({
-      payload: { uuid: user.uuid },
-      iat: getTokenDefaultIat(),
-    });
-
-    expect(isBlacklistedSpy).not.toHaveBeenCalled();
-    expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
+    expect(getUserSpy).not.toHaveBeenCalled();
   });
 
   it('When user has tierId and tier exists, then return user with tier', async () => {
@@ -190,6 +206,8 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: user.uuid },
+      sub: user.uuid,
+      jti: v4(),
       iat: getTokenDefaultIat(),
     });
 
@@ -208,6 +226,8 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: user.uuid },
+      sub: user.uuid,
+      jti: v4(),
       iat: getTokenDefaultIat(),
     });
 
@@ -225,10 +245,68 @@ describe('Jwt strategy', () => {
 
     const result = await strategy.validate({
       payload: { uuid: user.uuid },
+      sub: user.uuid,
+      jti: v4(),
       iat: getTokenDefaultIat(),
     });
 
     expect(getTierSpy).not.toHaveBeenCalled();
     expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
+  });
+
+  it.each(['recover-account', 'unblock-account', 'complete-account-setup'])(
+    'When the token comes from a %s email, then it is rejected before looking for the user',
+    async (action) => {
+      const getUserSpy = jest.spyOn(userUseCases, 'getUser');
+
+      await expect(
+        strategy.validate({
+          payload: { uuid: v4(), action },
+          iat: getTokenDefaultIat(),
+        }),
+      ).rejects.toThrow(UnauthorizedException);
+
+      expect(getUserSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('When the token has a type other than session, then it is rejected even if it has jti and sub', async () => {
+    const uuid = v4();
+
+    await expect(
+      strategy.validate({
+        type: 'invitation',
+        jti: v4(),
+        sub: uuid,
+        payload: { uuid },
+        iat: getTokenDefaultIat(),
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+  });
+
+  it('When the token has the session type, then return user', async () => {
+    const user = newUser();
+    user.lastPasswordChangedAt = null;
+    jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
+
+    const [authenticatedUser] = await strategy.validate({
+      type: 'session',
+      jti: v4(),
+      sub: user.uuid,
+      payload: { uuid: user.uuid },
+      iat: getTokenDefaultIat(),
+    });
+
+    expect(authenticatedUser).toBe(user);
+  });
+
+  it('When the token has jti but no sub, then it is rejected', async () => {
+    await expect(
+      strategy.validate({
+        jti: v4(),
+        payload: { uuid: v4() },
+        iat: getTokenDefaultIat(),
+      }),
+    ).rejects.toThrow(UnauthorizedException);
   });
 });

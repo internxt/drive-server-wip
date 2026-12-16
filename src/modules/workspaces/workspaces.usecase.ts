@@ -27,7 +27,6 @@ import { WorkspaceInvite } from './domains/workspace-invite.domain';
 import { type CreateWorkspaceInviteDto } from './dto/create-workspace-invite.dto';
 import { MailerService } from '../../externals/mailer/mailer.service';
 import { ConfigService } from '@nestjs/config';
-import { Sign } from '../../middlewares/passport';
 import {
   EmailLinkTokenAction,
   signEmailLinkToken,
@@ -483,10 +482,6 @@ export class WorkspacesUsecases {
       }
     } else {
       try {
-        const authToken = Sign(
-          this.userUsecases.getNewTokenPayload(userJoining),
-          this.configService.get('secrets.jwt'),
-        );
         await this.mailerService.sendWorkspaceUserInvitation(
           inviterName,
           userJoining.email,
@@ -494,10 +489,10 @@ export class WorkspacesUsecases {
           {
             acceptUrl: `${this.configService.get(
               'clients.drive.web',
-            )}/workspaces/${newInvite.id}/accept?token=${authToken}`,
+            )}/workspaces/${newInvite.id}/accept`,
             declineUrl: `${this.configService.get(
               'clients.drive.web',
-            )}/workspaces/${newInvite.id}/decline?token=${authToken}`,
+            )}/workspaces/${newInvite.id}/decline`,
           },
           {
             avatar: {

@@ -14,6 +14,7 @@ import { Time } from '../../lib/time';
 import { CacheManagerService } from '../cache-manager/cache-manager.service';
 import { FeatureLimitService } from '../feature-limit/feature-limit.service';
 import { type Tier } from '../feature-limit/domain/tier.domain';
+import { JwtType } from './constants';
 
 export interface JwtAuthInfo {
   platform?: string;
@@ -35,6 +36,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       secretOrKey: configService.get('secrets.jwt'),
+      algorithms: ['HS256'],
     });
   }
 
@@ -44,13 +46,22 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
         throw new UnauthorizedException('Old token version detected');
       }
 
-      const jti = payload.jti;
-      if (jti) {
-        const isBlacklisted =
-          await this.cacheManagerService.isJwtBlacklisted(jti);
-        if (isBlacklisted) {
-          throw new UnauthorizedException();
-        }
+      // Other tokens are signed with the same secret, so a valid signature does
+      // not prove that this one is a session. Every session has jti and sub, and
+      // "action" is only set in tokens issued for something else.
+      const { jti, sub, type } = payload;
+      const isIssuedForAnotherPurpose =
+        !!payload.payload.action || (!!type && type !== JwtType.Session);
+      const isSession = !!jti && !!sub && !isIssuedForAnotherPurpose;
+
+      if (!isSession) {
+        throw new UnauthorizedException();
+      }
+
+      const isBlacklisted =
+        await this.cacheManagerService.isJwtBlacklisted(jti);
+      if (isBlacklisted) {
+        throw new UnauthorizedException();
       }
 
       const { uuid, platform } = payload.payload;
