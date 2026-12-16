@@ -97,7 +97,6 @@
     "sequelize-typescript": "^2.1.6",
     "speakeasy": "^2.0.0",
     "sql-formatter": "^15.8.2",
-    "stripe": "14.4.0",
     "swagger-ui-express": "^5.0.1",
     "uuid": "^11.1.0"
   },
