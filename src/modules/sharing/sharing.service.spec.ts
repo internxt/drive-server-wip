@@ -1781,6 +1781,7 @@ describe('Sharing Use Cases', () => {
         itemType: 'folder' as const,
         sharedWith: inviteeUser.uuid,
         roleId: v4(),
+        expirationAt: Time.dateWithTimeAdded(1, 'day'),
       });
 
       usersUsecases.findByEmail.mockResolvedValue(inviteeUser);
@@ -1788,10 +1789,60 @@ describe('Sharing Use Cases', () => {
       sharingRepository.getInviteByItemAndUser.mockResolvedValue(
         existingInvite,
       );
+      sharingRepository.findOneSharing.mockResolvedValue(null);
 
       await expect(
         sharingService.createInvite(owner, createInviteDto),
       ).rejects.toThrow('User already has a role');
+      expect(sharingRepository.deleteInvite).not.toHaveBeenCalled();
+    });
+
+    describe('Inviting again after the invitation expired', () => {
+      const preCreatedUser = newPreCreatedUser();
+      const expiredInvite = newSharingInvite({
+        itemId: folder.uuid,
+        itemType: 'folder',
+        sharedWith: preCreatedUser.uuid,
+        expirationAt: Time.dateWithTimeAdded(-1, 'day'),
+      });
+
+      beforeEach(() => {
+        usersUsecases.findByEmail.mockResolvedValue(null);
+        usersUsecases.findPreCreatedByEmail.mockResolvedValue(preCreatedUser);
+        sharingRepository.getInviteByItemAndUser.mockResolvedValue(
+          expiredInvite,
+        );
+        sharingRepository.findOneSharing.mockResolvedValue(null);
+        folderUseCases.getByUuid.mockResolvedValue(folder);
+        sharingRepository.getSharingsCountBy.mockResolvedValue(10);
+        sharingRepository.getInvitesCountBy.mockResolvedValue(20);
+      });
+
+      it('When the owner invites the same person, then the expired invitation is replaced by a new one', async () => {
+        const newInvite = newSharingInvite({
+          sharedWith: preCreatedUser.uuid,
+          expirationAt: Time.dateWithTimeAdded(2, 'day'),
+        });
+        sharingRepository.createInvite.mockResolvedValue(newInvite);
+
+        const result = await sharingService.createInvite(
+          owner,
+          createInviteDto,
+        );
+
+        expect(sharingRepository.deleteInvite).toHaveBeenCalledWith(
+          expiredInvite,
+        );
+        expect(result).toBe(newInvite);
+      });
+
+      it('When someone who is not the owner invites the same person, then the expired invitation is kept', async () => {
+        await expect(
+          sharingService.createInvite(newUser(), createInviteDto),
+        ).rejects.toThrow(ForbiddenException);
+
+        expect(sharingRepository.deleteInvite).not.toHaveBeenCalled();
+      });
     });
 
     it('When item is being shared above the limit, then it throws BadRequestException', async () => {

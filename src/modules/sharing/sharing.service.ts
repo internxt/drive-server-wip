@@ -1082,7 +1082,8 @@ export class SharingService {
       }),
     ]);
 
-    const userAlreadyInvited = invitation !== null;
+    const hasExpiredInvitation = !!invitation?.isExpired();
+    const userAlreadyInvited = invitation !== null && !hasExpiredInvitation;
     const userAlreadyJoined = sharing !== null;
 
     if (userAlreadyInvited || userAlreadyJoined) {
@@ -1104,6 +1105,10 @@ export class SharingService {
       throw new ForbiddenException(
         'User does not have permission to share this item',
       );
+    }
+
+    if (hasExpiredInvitation) {
+      await this.sharingRepository.deleteInvite(invitation);
     }
 
     const expirationAt = new Date();
