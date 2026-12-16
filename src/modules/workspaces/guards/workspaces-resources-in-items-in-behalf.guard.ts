@@ -17,6 +17,7 @@ import { verifyWithDefaultSecret } from '../../../lib/jwt';
 import { isUUID } from 'class-validator';
 import { extractDataFromRequest } from '../../../common/extract-data-from-request';
 import { FeatureLimitService } from '../../feature-limit/feature-limit.service';
+import { type SharingRequestContext } from '../../sharing/guards/sharings-token.interface';
 
 export interface DecodedWorkspaceToken {
   workspaceId: string;
@@ -72,15 +73,27 @@ export class WorkspacesResourcesItemsInBehalfGuard implements CanActivate {
 
     const decodedToken = this.decodeWorkspaceToken(workspaceHeaderToken);
     const requester = User.build({ ...request.user });
+    const sharingContext: SharingRequestContext | undefined =
+      request.sharingContext;
+    const caller = sharingContext?.caller ?? requester;
     const extractedData = extractDataFromRequest(
       request,
       this.reflector,
       context,
     );
 
+    const isSharedItemFromThisWorkspace =
+      sharingContext?.workspaceId === decodedToken.workspaceId;
+
+    if (request.isSharedItem && !isSharedItemFromThisWorkspace) {
+      throw new ForbiddenException(
+        'This shared item does not belong to this workspace',
+      );
+    }
+
     const { workspace, workspaceUser } =
       await this.workspaceUseCases.findUserAndWorkspace(
-        requester.uuid,
+        caller.uuid,
         decodedToken.workspaceId,
       );
 

@@ -23,7 +23,10 @@ import { type Workspace } from '../../workspaces/domains/workspaces.domain';
 import { type Folder } from '../../folder/folder.domain';
 import { WorkspacesUsecases } from '../../workspaces/workspaces.usecase';
 import { extractDataFromRequest } from '../../../common/extract-data-from-request';
-import { type SharingAccessTokenData } from './sharings-token.interface';
+import {
+  type SharingAccessTokenData,
+  type SharingRequestContext,
+} from './sharings-token.interface';
 
 @Injectable()
 export class SharingPermissionsGuard implements CanActivate {
@@ -123,9 +126,15 @@ export class SharingPermissionsGuard implements CanActivate {
       throw new NotFoundException('Resource owner not found');
     }
 
+    const sharingContext: SharingRequestContext = {
+      caller: requester,
+      workspaceId,
+    };
+
     request.user = resourceOwner;
     request.requester = request.requester ?? request.user;
     request.isSharedItem = true;
+    request.sharingContext = request.sharingContext ?? sharingContext;
 
     return true;
   }
