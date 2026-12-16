@@ -27,7 +27,7 @@ import {
   type SharingRole,
   SharingType,
 } from './sharing.domain';
-import { ReferralKey, type User } from '../user/user.domain';
+import { type User } from '../user/user.domain';
 import { type CreateInviteDto } from './dto/create-invite.dto';
 import { SequelizeSharingRepository } from './sharing.repository';
 import { FileUseCases } from '../file/file.usecase';
@@ -57,7 +57,6 @@ import { Sign, signWithExpiry } from '../../middlewares/passport';
 import { type CreateSharingDto } from './dto/create-sharing.dto';
 import { aes } from '@internxt/lib';
 import { BridgeService } from '../../externals/bridge/bridge.service';
-import { SequelizeUserReferralsRepository } from '../user/user-referrals.repository';
 import { SharingNotFoundException } from './exception/sharing-not-found.exception';
 import { SharingAccessTokenInvalidException } from './exception/sharing-access-token-invalid.exception';
 import { type Workspace } from '../workspaces/domains/workspaces.domain';
@@ -169,7 +168,6 @@ export class SharingService {
     private readonly folderUsecases: FolderUseCases,
     private readonly usersUsecases: UserUseCases,
     private readonly configService: ConfigService,
-    private readonly userReferralsRepository: SequelizeUserReferralsRepository,
     private readonly bridgeService: BridgeService,
   ) {}
 
@@ -1245,15 +1243,6 @@ export class SharingService {
     const sharingCreated =
       await this.sharingRepository.createSharing(newSharing);
 
-    this.userReferralsRepository
-      .applyUserReferral(user.id, ReferralKey.ShareFile)
-      .catch((err) => {
-        Logger.error(
-          'userReferralsRepository.applyUserReferral: share-file',
-          JSON.stringify(err),
-        );
-      });
-
     return sharingCreated;
   }
 
@@ -1270,6 +1259,11 @@ export class SharingService {
 
     if (!invite.isSharedWith(user)) {
       throw new ForbiddenException();
+    }
+
+    if (invite.isExpired()) {
+      await this.sharingRepository.deleteInvite(invite);
+      throw new NotFoundException('Invitation expired');
     }
 
     if (invite.isARequest()) {
@@ -1986,14 +1980,14 @@ export class SharingService {
     return permissions.some((p) => p.name === action);
   }
 
-  async isItemInsideSharedFolder(
+  async isItemInNavigationFolder(
     item: { itemId: Sharing['itemId']; itemType: Sharing['itemType'] },
-    sharedRootFolderId: Folder['uuid'],
+    navigationFolderUuid: Folder['uuid'],
   ): Promise<boolean> {
     if (item.itemType === SharingItemType.Folder) {
-      return this.folderUsecases.isFolderInside(
+      return this.folderUsecases.isSameOrDirectChildOf(
         item.itemId,
-        sharedRootFolderId,
+        navigationFolderUuid,
       );
     }
 
@@ -2007,9 +2001,9 @@ export class SharingService {
       return false;
     }
 
-    return this.folderUsecases.isFolderInside(
+    return this.folderUsecases.isSameOrDirectChildOf(
       file.folderUuid,
-      sharedRootFolderId,
+      navigationFolderUuid,
     );
   }
 
@@ -2040,9 +2034,8 @@ export class SharingService {
         'We were not able to validate this invitation',
       );
     }
-    const now = new Date();
 
-    if (now > sharingInvite.expirationAt) {
+    if (sharingInvite.isExpired()) {
       await this.sharingRepository.deleteInvite(sharingInvite);
       throw new NotFoundException('Invitation expired');
     }

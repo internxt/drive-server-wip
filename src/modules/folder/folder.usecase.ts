@@ -1257,11 +1257,17 @@ export class FolderUseCases {
     return this.folderRepository.isDescendantOf(folder.uuid, ancestor.uuid);
   }
 
-  isFolderInside(
+  async isSameOrDirectChildOf(
     folderUuid: Folder['uuid'],
-    ancestorUuid: Folder['uuid'],
+    parentUuid: Folder['uuid'],
   ): Promise<boolean> {
-    return this.folderRepository.isDescendantOf(folderUuid, ancestorUuid);
+    if (folderUuid === parentUuid) {
+      return true;
+    }
+
+    const folder = await this.folderRepository.findByUuid(folderUuid);
+
+    return folder?.parentUuid === parentUuid;
   }
 
   async renameFolder(folder: Folder, newName: string): Promise<Folder> {

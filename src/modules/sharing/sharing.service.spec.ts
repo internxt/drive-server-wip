@@ -29,7 +29,6 @@ import { type SequelizeSharingRepository } from './sharing.repository';
 import { type FolderUseCases } from '../folder/folder.usecase';
 import { type FileUseCases } from '../file/file.usecase';
 import { type UserUseCases } from '../user/user.usecase';
-import { type SequelizeUserReferralsRepository } from '../user/user-referrals.repository';
 import { type SequelizeFileRepository } from '../file/file.repository';
 import {
   type Role,
@@ -66,7 +65,6 @@ describe('Sharing Use Cases', () => {
   let folderUseCases: DeepMocked<FolderUseCases>;
   let fileUsecases: DeepMocked<FileUseCases>;
   let usersUsecases: DeepMocked<UserUseCases>;
-  let userReferralsRepository: DeepMocked<SequelizeUserReferralsRepository>;
   let config: DeepMocked<ConfigService>;
   let bridgeService: DeepMocked<BridgeService>;
 
@@ -76,7 +74,6 @@ describe('Sharing Use Cases', () => {
     folderUseCases = createMock<FolderUseCases>();
     fileUsecases = createMock<FileUseCases>();
     usersUsecases = createMock<UserUseCases>();
-    userReferralsRepository = createMock<SequelizeUserReferralsRepository>();
     config = createMock<ConfigService>();
     bridgeService = createMock<BridgeService>();
 
@@ -104,7 +101,6 @@ describe('Sharing Use Cases', () => {
       folderUseCases,
       usersUsecases,
       config,
-      userReferralsRepository,
       bridgeService,
     );
   });
@@ -563,65 +559,65 @@ describe('Sharing Use Cases', () => {
     });
   });
 
-  describe('isItemInsideSharedFolder', () => {
-    const sharedRootFolder = newFolder();
+  describe('isItemInNavigationFolder', () => {
+    const navigationFolder = newFolder();
 
-    it('When the item is a folder, then it should check that folder against the shared folder', async () => {
+    it('When the item is a folder, then it should check that folder against the navigation folder', async () => {
       const folder = newFolder();
-      folderUseCases.isFolderInside.mockResolvedValue(true);
+      folderUseCases.isSameOrDirectChildOf.mockResolvedValue(true);
 
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: folder.uuid, itemType: 'folder' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(true);
-      expect(folderUseCases.isFolderInside).toHaveBeenCalledWith(
+      expect(folderUseCases.isSameOrDirectChildOf).toHaveBeenCalledWith(
         folder.uuid,
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
     });
 
     it('When the item is a file, then it should check the folder that contains it', async () => {
       const file = newFile();
       fileRepository.findOneBy.mockResolvedValue(file);
-      folderUseCases.isFolderInside.mockResolvedValue(false);
+      folderUseCases.isSameOrDirectChildOf.mockResolvedValue(false);
 
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: file.uuid, itemType: 'file' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(false);
       expect(fileRepository.findOneBy).toHaveBeenCalledWith({
         uuid: file.uuid,
       });
-      expect(folderUseCases.isFolderInside).toHaveBeenCalledWith(
+      expect(folderUseCases.isSameOrDirectChildOf).toHaveBeenCalledWith(
         file.folderUuid,
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
     });
 
     it('When the file does not exist, then it should return false', async () => {
       fileRepository.findOneBy.mockResolvedValue(null);
 
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: v4(), itemType: 'file' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(false);
-      expect(folderUseCases.isFolderInside).not.toHaveBeenCalled();
+      expect(folderUseCases.isSameOrDirectChildOf).not.toHaveBeenCalled();
     });
 
     it('When the item type is unknown, then it should return false', async () => {
-      const result = await sharingService.isItemInsideSharedFolder(
+      const result = await sharingService.isItemInNavigationFolder(
         { itemId: v4(), itemType: 'workspace' as 'file' },
-        sharedRootFolder.uuid,
+        navigationFolder.uuid,
       );
 
       expect(result).toBe(false);
-      expect(folderUseCases.isFolderInside).not.toHaveBeenCalled();
+      expect(folderUseCases.isSameOrDirectChildOf).not.toHaveBeenCalled();
     });
   });
 
@@ -1893,12 +1889,13 @@ describe('Sharing Use Cases', () => {
       sharedWith: inviteeUser.uuid,
       roleId: v4(),
     });
+    invite.expirationAt = null;
     const acceptInviteDto = {
       encryptionKey: 'encryptionKey',
       encryptionAlgorithm: 'aes-256-gcm',
     };
 
-    it('When user accepts invite, then it creates sharing and deletes invite', async () => {
+    it('When user accepts invite without expiration, then it creates sharing and deletes invite', async () => {
       sharingRepository.getInviteById.mockResolvedValue(invite);
       folderUseCases.getByUuid.mockResolvedValue(folder);
       usersUsecases.findById.mockResolvedValue(owner);
@@ -1915,6 +1912,31 @@ describe('Sharing Use Cases', () => {
       expect(sharingRepository.createSharing).toHaveBeenCalled();
       expect(sharingRepository.createSharingRole).toHaveBeenCalled();
       expect(sharingRepository.deleteInvite).toHaveBeenCalledWith(invite);
+    });
+
+    it('When invite is expired, then it deletes the invite without granting access', async () => {
+      const expiredInvite = newSharingInvite({
+        itemId: folder.uuid,
+        itemType: 'folder',
+        sharedWith: inviteeUser.uuid,
+        expirationAt: Time.daysAgo(1),
+      });
+      sharingRepository.getInviteById.mockResolvedValue(expiredInvite);
+      sharingRepository.deleteInvite.mockResolvedValue();
+
+      await expect(
+        sharingService.acceptInvite(
+          inviteeUser,
+          expiredInvite.id,
+          acceptInviteDto,
+        ),
+      ).rejects.toThrow(NotFoundException);
+
+      expect(sharingRepository.deleteInvite).toHaveBeenCalledWith(
+        expiredInvite,
+      );
+      expect(sharingRepository.createSharing).not.toHaveBeenCalled();
+      expect(sharingRepository.createSharingRole).not.toHaveBeenCalled();
     });
 
     it('When user accepts request invite, then it uses provided encryption', async () => {
@@ -1992,6 +2014,7 @@ describe('Sharing Use Cases', () => {
         itemType: 'file' as const,
         sharedWith: inviteeUser.uuid,
         roleId: v4(),
+        expirationAt: Time.dateWithTimeAdded(1, 'day'),
       });
 
       jest.spyOn(fileInvite, 'isSharedWith').mockReturnValue(true);
@@ -2115,7 +2138,6 @@ describe('Sharing Use Cases', () => {
       folderUseCases.getByUuid.mockResolvedValue(folder);
       sharingRepository.findOneSharingBy.mockResolvedValue(null);
       sharingRepository.createSharing.mockResolvedValue(expect.any(Object));
-      userReferralsRepository.applyUserReferral.mockResolvedValue();
 
       const result = await sharingService.createPublicSharing(
         owner,
@@ -2176,7 +2198,6 @@ describe('Sharing Use Cases', () => {
       fileUsecases.getByUuid.mockResolvedValue(file);
       sharingRepository.findOneSharingBy.mockResolvedValue(null);
       sharingRepository.createSharing.mockResolvedValue(expect.any(Object));
-      userReferralsRepository.applyUserReferral.mockResolvedValue();
 
       await sharingService.createPublicSharing(owner, fileDto);
 

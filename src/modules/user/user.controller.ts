@@ -3,7 +3,6 @@ import {
   Controller,
   HttpCode,
   Post,
-  Res,
   Logger,
   HttpStatus,
   Req,
@@ -37,7 +36,7 @@ import {
 } from '@nestjs/swagger';
 import { Public } from '../auth/decorators/public.decorator';
 import { CreateUserDto } from './dto/create-user.dto';
-import { type Response, type Request } from 'express';
+import { type Request } from 'express';
 import { SignUpSuccessEvent } from '../../externals/notifications/events/sign-up-success.event';
 import { NotificationService } from '../../externals/notifications/notification.service';
 import { AccountTokenAction, User } from './user.domain';
@@ -147,6 +146,11 @@ export class UserController {
 
       const response = await this.userUseCases.createUser(createUserDto);
 
+      await this.userUseCases.detachPreCreatedUserUuidFromUser(
+        response.user.email,
+        response.user.uuid,
+      );
+
       const { ecc, kyber } = this.keyServerUseCases.parseKeysInput(
         createUserDto.keys,
         {
@@ -163,15 +167,6 @@ export class UserController {
           ecc,
         },
       );
-
-      if (keys.ecc?.publicKey && keys.ecc?.privateKey) {
-        await this.userUseCases.replacePreCreatedUser(
-          response.user.email,
-          response.user.uuid,
-          keys.ecc.publicKey,
-          keys.kyber?.publicKey,
-        );
-      }
 
       this.notificationsService.add(new SignUpSuccessEvent(response.user, req));
 
@@ -205,54 +200,6 @@ export class UserController {
       );
 
       throw new InternalServerErrorException();
-    }
-  }
-
-  @Get('/user/:email')
-  @HttpCode(201)
-  @ApiOperation({
-    summary:
-      'Get the user data by email and check if the user has subscription',
-  })
-  @ApiOkResponse({
-    description: 'Get the user data by email',
-  })
-  @ApiBadRequestResponse({ description: 'Missing required fields' })
-  @ApiParam({
-    name: 'email',
-    type: String,
-  })
-  async getUserByEmail(
-    @UserDecorator() user: User,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    try {
-      const userHasSubscriptions =
-        await this.userUseCases.hasUserBeenSubscribedAnyTime(
-          user.email,
-          user.bridgeUser,
-          user.userId,
-        );
-
-      return res
-        .status(200)
-        .json({ user: user, hasSubscriptions: userHasSubscriptions });
-    } catch (err) {
-      let errorMessage = err.message;
-
-      if (err instanceof NotFoundException) {
-        res.status(HttpStatus.NOT_FOUND);
-      } else {
-        this.logger.error(
-          `[AUTH/GET-USER-BY-EMAIL] ERROR: ${(err as Error).message}, STACK: ${
-            (err as Error).stack
-          }`,
-        );
-        res.status(HttpStatus.INTERNAL_SERVER_ERROR);
-        errorMessage = 'Internal Server Error';
-      }
-
-      return { error: errorMessage };
     }
   }
 
@@ -318,6 +265,11 @@ export class UserController {
         emailVerified,
       });
 
+      await this.userUseCases.detachPreCreatedUserUuidFromUser(
+        userCreated.user.email,
+        userCreated.user.uuid,
+      );
+
       const { ecc, kyber } = this.keyServerUseCases.parseKeysInput(
         createUserDto.keys,
         {
@@ -335,13 +287,26 @@ export class UserController {
         },
       );
 
-      if (keys.ecc?.publicKey && keys.ecc?.privateKey) {
+      const canHandOverInvitations =
+        emailVerified && keys.ecc?.publicKey && keys.ecc?.privateKey;
+
+      if (canHandOverInvitations) {
         await this.userUseCases.replacePreCreatedUser(
           userCreated.user.email,
           userCreated.user.uuid,
           keys.ecc.publicKey,
           keys.kyber?.publicKey,
         );
+
+        await this.sharingService
+          .acceptInvite(userCreated.user, invitationId, {})
+          .catch((err) => {
+            this.logger.error(
+              `[AUTH/REGISTER-PRE-CREATED-USER/AUTO-ACCEPT-INVITE] ERROR: ${
+                (err as Error).message
+              }, EMAIL: ${createUserDto.email}, STACK: ${(err as Error).stack}`,
+            );
+          });
       }
 
       this.notificationsService.add(
@@ -356,16 +321,6 @@ export class UserController {
         .catch((err) => {
           this.logger.error(
             `[AUTH/REGISTER/SENDWELCOMEEMAIL] ERROR: ${
-              (err as Error).message
-            }, EMAIL: ${createUserDto.email}, STACK: ${(err as Error).stack}`,
-          );
-        });
-
-      await this.sharingService
-        .acceptInvite(userCreated.user, invitationId, {})
-        .catch((err) => {
-          this.logger.error(
-            `[AUTH/REGISTER-PRE-CREATED-USER/AUTO-ACCEPT-INVITE] ERROR: ${
               (err as Error).message
             }, EMAIL: ${createUserDto.email}, STACK: ${(err as Error).stack}`,
           );

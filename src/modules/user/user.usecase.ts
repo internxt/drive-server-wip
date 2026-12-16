@@ -20,7 +20,6 @@ import crypto from 'crypto';
 import { SequelizeUserRepository } from './user.repository';
 import {
   AccountTokenAction,
-  type ReferralAttributes,
   ReferralKey,
   type User,
   type UserReferralAttributes,
@@ -39,8 +38,6 @@ import {
 import { SequelizeSharedWorkspaceRepository } from '../../shared-workspace/shared-workspace.repository';
 import { SequelizeReferralRepository } from './referrals.repository';
 import { SequelizeUserReferralsRepository } from './user-referrals.repository';
-import { ReferralRedeemedEvent } from '../../externals/notifications/events/referral-redeemed.event';
-import { PaymentsService } from '../../externals/payments/payments.service';
 import { MailerService } from '../../externals/mailer/mailer.service';
 import { type Folder } from '../folder/folder.domain';
 import { SignUpErrorEvent } from '../../externals/notifications/events/sign-up-error.event';
@@ -103,12 +100,6 @@ import {
   EmailLinkTokenAction,
   verifyEmailLinkToken,
 } from './utils/email-link-token.util';
-
-export class ReferralsNotAvailableError extends Error {
-  constructor() {
-    super('Referrals program not available for this user');
-  }
-}
 
 export class InvalidReferralCodeError extends Error {
   constructor() {
@@ -173,7 +164,6 @@ export class UserUseCases {
     private readonly cryptoService: CryptoService,
     private readonly networkService: BridgeService,
     private readonly notificationService: NotificationService,
-    private readonly paymentsService: PaymentsService,
     private readonly keyServerRepository: SequelizeKeyServerRepository,
     private readonly avatarService: AvatarService,
     private readonly mailerService: MailerService,
@@ -357,84 +347,6 @@ export class UserUseCases {
 
   updateByUuid(userUuid: User['uuid'], payload: Partial<User>) {
     return this.userRepository.updateByUuid(userUuid, payload);
-  }
-
-  async applyReferral(
-    userId: UserAttributes['id'],
-    referralKey: ReferralAttributes['key'],
-    referred?: UserReferralAttributes['referred'],
-  ): Promise<void> {
-    const referral = await this.referralsRepository.findOne({
-      key: referralKey,
-    });
-
-    if (!referral) {
-      throw new Error('Referral not found');
-    }
-
-    const user = await this.userRepository.findById(userId);
-
-    if (!user) {
-      throw new Error('User not found');
-    }
-    const userReferral = await this.userReferralsRepository.findOneWhere({
-      userId,
-      referralId: referral.id,
-      applied: false,
-    });
-
-    if (!userReferral) {
-      return;
-    }
-    const userHasReferralsProgram = await this.hasReferralsProgram(
-      user.email,
-      user.bridgeUser,
-      user.userId,
-    );
-    if (!userHasReferralsProgram) {
-      throw new ReferralsNotAvailableError();
-    }
-
-    await this.userReferralsRepository.updateReferralById(userReferral.id, {
-      applied: true,
-      referred,
-    });
-
-    await this.redeemUserReferral(
-      user.uuid,
-      user.userId,
-      referral.type,
-      referral.credit,
-    );
-
-    this.notificationService.add(
-      new ReferralRedeemedEvent(user.uuid, referral.key),
-    );
-  }
-
-  async redeemUserReferral(
-    uuid: UserAttributes['uuid'],
-    userId: UserAttributes['userId'],
-    type: ReferralAttributes['type'],
-    credit: ReferralAttributes['credit'],
-  ): Promise<void> {
-    const { GATEWAY_USER, GATEWAY_PASS } = process.env;
-
-    if (type === 'storage') {
-      if (GATEWAY_USER && GATEWAY_PASS) {
-        await this.networkService.addStorage(uuid, credit);
-      } else {
-        console.warn(
-          '(usersReferralsService.redeemUserReferral) GATEWAY_USER' +
-            ' || GATEWAY_PASS not found. Skipping storage increasing',
-        );
-      }
-    }
-
-    console.info(
-      '(usersReferralsService.redeemUserReferral) ' +
-        `The user '${uuid}' (id: ${userId}) has redeemed a referral: ${type} - ${credit}`,
-    );
   }
 
   /**
@@ -737,6 +649,35 @@ export class UserUseCases {
     await this.preCreatedUserRepository.deleteByUuid(preCreatedUser.uuid);
   }
 
+  // TODO: remove once pre-created users and users never share the same uuid
+  // Invitations are looked up by uuid, so the account would see them before verifying the email.
+  async detachPreCreatedUserUuidFromUser(
+    email: User['email'],
+    user: User['uuid'],
+  ): Promise<void> {
+    const preCreatedUser =
+      await this.preCreatedUserRepository.findByUsername(email);
+
+    if (preCreatedUser?.uuid !== user) {
+      return;
+    }
+
+    const newUuid = v4();
+
+    await this.preCreatedUserRepository.updateByUuid(user, {
+      uuid: newUuid,
+      status: null,
+      tierId: null,
+    });
+    await this.sharingRepository.updateAllUserSharedWith(user, {
+      sharedWith: newUuid,
+    });
+    await this.workspaceRepository.updateInvitesBy(
+      { invitedUser: user },
+      { invitedUser: newUuid },
+    );
+  }
+
   async replacePreCreatedUser(
     email: string,
     newUserUuid: string,
@@ -994,12 +935,6 @@ export class UserUseCases {
       referrerId,
       referred.email,
     );
-
-    await this.applyReferral(
-      referrerId,
-      ReferralKey.InviteFriends,
-      referred.uuid,
-    );
   }
 
   async getUser(uuid: User['uuid']): Promise<User> {
@@ -1056,22 +991,6 @@ export class UserUseCases {
     await this.userReferralsRepository.bulkCreate(userReferralsToCreate);
   }
 
-  async hasUserBeenSubscribedAnyTime(
-    email: UserAttributes['email'],
-    networkUser: UserAttributes['bridgeUser'],
-    networkPass: UserAttributes['userId'],
-  ): Promise<boolean> {
-    const MAX_FREE_PLAN_BYTES = 10737418240;
-    const [hasSubscriptions, maxSpaceBytes] = await Promise.all([
-      this.paymentsService.hasSubscriptions(email),
-      this.networkService.getLimit(networkUser, networkPass),
-    ]);
-
-    const isLifetime = maxSpaceBytes > MAX_FREE_PLAN_BYTES;
-
-    return hasSubscriptions || isLifetime;
-  }
-
   async canUserExpandStorage(user: User, additionalBytes = 0) {
     const MAX_STORAGE_BYTES = convertSizeToBytes(100, 'TB');
 
@@ -1090,20 +1009,6 @@ export class UserUseCases {
 
   async updateUserStorage(user: User, maxSpaceBytes: number) {
     await this.networkService.setStorage(user.username, maxSpaceBytes);
-  }
-
-  async hasReferralsProgram(
-    userEmail: UserAttributes['email'],
-    networkUser: UserAttributes['bridgeUser'],
-    networkPass: UserAttributes['userId'],
-  ): Promise<boolean> {
-    const hasBeenSubscribed = await this.hasUserBeenSubscribedAnyTime(
-      userEmail,
-      networkUser,
-      networkPass,
-    );
-
-    return !hasBeenSubscribed;
   }
 
   async getAuthTokens(
@@ -2008,6 +1913,23 @@ export class UserUseCases {
     await this.userRepository.updateByUuid(userUuid, {
       emailVerified: true,
     });
+
+    const user = await this.userRepository.findByUuid(userUuid);
+
+    if (!user) {
+      return;
+    }
+
+    const keys = await this.keyServerUseCases.getPublicKeys(user.id);
+
+    if (keys.ecc) {
+      await this.replacePreCreatedUser(
+        user.email,
+        user.uuid,
+        keys.ecc,
+        keys.kyber,
+      );
+    }
   }
 
   async sendAccountEmailVerification(user: User) {
@@ -2073,25 +1995,6 @@ export class UserUseCases {
 
   async updateProfile(user: User, payload: UpdateProfileDto) {
     await this.userRepository.updateByUuid(user.uuid, payload);
-  }
-
-  logReferralError(userId: number | string, err: unknown) {
-    if (err instanceof ReferralsNotAvailableError) {
-      return;
-    }
-
-    if (err instanceof Error && !err.message) {
-      return Logger.error(
-        '[STORAGE]: ERROR message undefined applying referral for user %s',
-        userId,
-      );
-    }
-
-    return Logger.error(
-      '[STORAGE]: ERROR applying referral for user %s: %s',
-      userId,
-      err instanceof Error ? err.message : 'Unknown error',
-    );
   }
 
   async sendDeactivationEmail(user: User) {

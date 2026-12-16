@@ -1,6 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import Stripe from 'stripe';
 
 import { type UserAttributes } from '../../modules/user/user.attributes';
 import { HttpClient } from '../http/http.service';
@@ -8,50 +7,12 @@ import { Sign } from '../../middlewares/passport';
 
 @Injectable()
 export class PaymentsService {
-  private readonly provider: Stripe;
-
   constructor(
     @Inject(ConfigService)
     private readonly configService: ConfigService,
     @Inject(HttpClient)
     private readonly httpClient: HttpClient,
-  ) {
-    const stripeTest = new Stripe(process.env.STRIPE_SK_TEST, {
-      apiVersion: '2023-10-16',
-    });
-    const stripeProduction = new Stripe(process.env.STRIPE_SK, {
-      apiVersion: '2023-10-16',
-    });
-    this.provider = configService.get('isProduction')
-      ? stripeProduction
-      : stripeTest;
-  }
-
-  private async findCustomersByEmail(
-    email: UserAttributes['email'],
-  ): Promise<Stripe.Customer[]> {
-    const { data: customers } = await this.provider.customers.list({ email });
-
-    return customers;
-  }
-
-  async hasSubscriptions(email: UserAttributes['email']): Promise<boolean> {
-    const customers = await this.findCustomersByEmail(email);
-
-    for (const customer of customers) {
-      const allCustomerSubscriptions = await this.provider.subscriptions.list({
-        customer: customer.id,
-        status: 'all',
-        expand: ['data.plan.product'],
-      });
-
-      if (allCustomerSubscriptions.data.length > 0) {
-        return true;
-      }
-    }
-
-    return false;
-  }
+  ) {}
 
   async getCurrentSubscription(uuid: UserAttributes['uuid']) {
     const jwt = Sign(

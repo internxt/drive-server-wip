@@ -13,12 +13,8 @@ import { FileModule } from '../file/file.module';
 import { FolderModule } from '../folder/folder.module';
 import { UserModule } from '../user/user.module';
 import { SharingRolesModel } from './models/sharing-roles.model';
-import {
-  SequelizeUserReferralsRepository,
-  UserReferralModel,
-} from '../user/user-referrals.repository';
+import { UserReferralModel } from '../user/user-referrals.repository';
 import { BridgeModule } from '../../externals/bridge/bridge.module';
-import { PaymentsService } from '../../externals/payments/payments.service';
 import { AppSumoModule } from '../app-sumo/app-sumo.module';
 import { FeatureLimitModule } from '../feature-limit/feature-limit.module';
 import { HttpClientModule } from '../../externals/http/http.module';
@@ -48,8 +44,6 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
   providers: [
     SharingService,
     SequelizeSharingRepository,
-    SequelizeUserReferralsRepository,
-    PaymentsService,
     CaptchaService,
   ],
   exports: [SharingService, SequelizeSharingRepository, SequelizeModule],
