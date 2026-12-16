@@ -344,7 +344,7 @@ export class BridgeService {
       };
 
       const response = await this.httpClient.get(
-        `${bridgeApiUrl}/deactivationStripe/${token}`,
+        `${bridgeApiUrl}/deactivations/${token}`,
         params,
       );
 
