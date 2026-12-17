@@ -46,20 +46,13 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
         throw new UnauthorizedException('Old token version detected');
       }
 
-      // Other tokens are signed with the same secret, so a valid signature does
-      // not prove that this one is a session. Every session has jti and sub, and
-      // "action" is only set in tokens issued for something else.
-      const { jti, sub, type } = payload;
-      const isIssuedForAnotherPurpose =
-        !!payload.payload.action || (!!type && type !== JwtType.Session);
-      const isSession = !!jti && !!sub && !isIssuedForAnotherPurpose;
-
-      if (!isSession) {
+      if (!this.isSessionToken(payload)) {
         throw new UnauthorizedException();
       }
 
-      const isBlacklisted =
-        await this.cacheManagerService.isJwtBlacklisted(jti);
+      const isBlacklisted = await this.cacheManagerService.isJwtBlacklisted(
+        payload.jti,
+      );
       if (isBlacklisted) {
         throw new UnauthorizedException();
       }
@@ -116,5 +109,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
       );
       throw new UnauthorizedException();
     }
+  }
+
+  private isSessionToken(payload): boolean {
+    const hasSessionClaims = !!payload.jti && !!payload.sub;
+    const isEmailActionToken = !!payload.payload.action;
+    const isAnotherTokenType =
+      !!payload.type && payload.type !== JwtType.Session;
+
+    return hasSessionClaims && !isEmailActionToken && !isAnotherTokenType;
   }
 }
