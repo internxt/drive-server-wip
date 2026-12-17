@@ -1,5 +1,6 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { createMock } from '@golevelup/ts-jest';
+import { v4 } from 'uuid';
 import {
   MAX_ACTIVE_SESSIONS_PER_USER,
   UserSessionService,
@@ -48,6 +49,29 @@ describe('UserSessionService', () => {
       expect(
         userSessionRepository.revokeOldestActiveSessionsOverLimit,
       ).toHaveBeenCalledWith(session.userUuid, MAX_ACTIVE_SESSIONS_PER_USER);
+    });
+  });
+
+  describe('isActive', () => {
+    it('When the session is active, then it returns true', async () => {
+      const session = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'findActiveById')
+        .mockResolvedValueOnce(session);
+
+      const result = await userSessionService.isActive(session.id);
+
+      expect(result).toBe(true);
+    });
+
+    it('When the session is revoked or does not exist, then it returns false', async () => {
+      jest
+        .spyOn(userSessionRepository, 'findActiveById')
+        .mockResolvedValueOnce(null);
+
+      const result = await userSessionService.isActive(v4());
+
+      expect(result).toBe(false);
     });
   });
 });

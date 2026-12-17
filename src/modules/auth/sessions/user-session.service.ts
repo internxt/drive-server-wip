@@ -25,4 +25,10 @@ export class UserSessionService {
 
     return session;
   }
+
+  async isActive(sessionId: UserSessionAttributes['id']): Promise<boolean> {
+    const session = await this.userSessionRepository.findActiveById(sessionId);
+
+    return session !== null;
+  }
 }

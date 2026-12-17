@@ -19,6 +19,16 @@ export class SequelizeUserSessionRepository {
     return this.toDomain(session);
   }
 
+  async findActiveById(
+    id: UserSessionAttributes['id'],
+  ): Promise<UserSession | null> {
+    const session = await this.userSessionModel.findOne({
+      where: { id, revokedAt: null },
+    });
+
+    return session ? this.toDomain(session) : null;
+  }
+
   async revokeOldestActiveSessionsOverLimit(
     userUuid: UserSessionAttributes['userUuid'],
     maxActiveSessions: number,

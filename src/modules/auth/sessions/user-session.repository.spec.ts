@@ -46,6 +46,31 @@ describe('SequelizeUserSessionRepository', () => {
     });
   });
 
+  describe('findActiveById', () => {
+    it('When the session is active, then it is returned', async () => {
+      const session = newUserSession();
+      jest.spyOn(userSessionModel, 'findOne').mockResolvedValueOnce({
+        toJSON: () => ({ ...session }),
+      } as UserSessionModel);
+
+      const result = await repository.findActiveById(session.id);
+
+      expect(result).toBeInstanceOf(UserSession);
+      expect(result).toMatchObject({ ...session });
+      expect(userSessionModel.findOne).toHaveBeenCalledWith({
+        where: { id: session.id, revokedAt: null },
+      });
+    });
+
+    it('When the session does not exist or is revoked, then nothing is returned', async () => {
+      jest.spyOn(userSessionModel, 'findOne').mockResolvedValueOnce(null);
+
+      const result = await repository.findActiveById(v4());
+
+      expect(result).toBeNull();
+    });
+  });
+
   describe('revokeOldestActiveSessionsOverLimit', () => {
     it('When the user has more active sessions than the ones to keep, then the oldest ones are revoked and their ids returned', async () => {
       const now = Time.now();
