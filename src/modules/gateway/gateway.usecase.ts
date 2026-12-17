@@ -418,10 +418,11 @@ export class GatewayUseCases {
       throw new NotFoundException('User not found');
     }
 
-    const label = FeatureNameLimitMap[externalLimitName];
-    if (!label) {
+    if (!Object.hasOwn(FeatureNameLimitMap, externalLimitName)) {
       throw new BadRequestException(`Not valid feature '${externalLimitName}'`);
     }
+
+    const label = FeatureNameLimitMap[externalLimitName];
 
     const limit = await this.limitsRepository.findLimitByLabelAndValue(
       label,
@@ -434,6 +435,6 @@ export class GatewayUseCases {
       );
     }
 
-    await this.limitsRepository.upsertOverridenLimit(user.uuid, limit.id);
+    await this.limitsRepository.upsertOverriddenLimit(user.uuid, limit);
   }
 }
