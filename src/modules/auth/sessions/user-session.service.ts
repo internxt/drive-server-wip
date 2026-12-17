@@ -1,12 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import { SequelizeUserSessionRepository } from './user-session.repository';
-import { type UserSession } from './user-session.domain';
-import { type UserSessionAttributes } from './user-session.attributes';
+import {
+  type UserSession,
+  type UserSessionAttributes,
+} from './user-session.domain';
 
 export const MAX_ACTIVE_SESSIONS_PER_USER = 50;
 
 @Injectable()
-export class UserSessionUseCases {
+export class UserSessionService {
   constructor(
     private readonly userSessionRepository: SequelizeUserSessionRepository,
   ) {}
@@ -16,11 +18,17 @@ export class UserSessionUseCases {
   ): Promise<UserSession> {
     const session = await this.userSessionRepository.create(userUuid);
 
-    await this.userSessionRepository.revokeActiveBeyondNewest(
+    await this.userSessionRepository.revokeOldestActiveSessionsOverLimit(
       userUuid,
       MAX_ACTIVE_SESSIONS_PER_USER,
     );
 
     return session;
+  }
+
+  async isActive(sessionId: UserSessionAttributes['id']): Promise<boolean> {
+    const session = await this.userSessionRepository.findActiveById(sessionId);
+
+    return session !== null;
   }
 }

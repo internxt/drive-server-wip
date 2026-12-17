@@ -11,7 +11,6 @@ module.exports = {
         comment: 'Sent in the session tokens as the sid claim',
         type: Sequelize.UUID,
         primaryKey: true,
-        defaultValue: Sequelize.UUIDV4,
       },
       user_uuid: {
         type: Sequelize.STRING(36),

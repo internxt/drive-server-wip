@@ -1,10 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Op, type WhereOptions } from 'sequelize';
-import { Time } from '../../lib/time';
 import { UserSessionModel } from './user-session.model';
-import { type UserSessionAttributes } from './user-session.attributes';
-import { UserSession } from './user-session.domain';
+import { UserSession, type UserSessionAttributes } from './user-session.domain';
+import { Time } from '../../../lib/time';
 
 @Injectable()
 export class SequelizeUserSessionRepository {
@@ -58,15 +57,15 @@ export class SequelizeUserSessionRepository {
     return revokedSessions.map(({ id }) => id);
   }
 
-  async revokeActiveBeyondNewest(
+  async revokeOldestActiveSessionsOverLimit(
     userUuid: UserSessionAttributes['userUuid'],
-    sessionsToKeep: number,
+    maxActiveSessions: number,
   ): Promise<UserSessionAttributes['id'][]> {
     const sessionsBeyondLimit = await this.userSessionModel.findAll({
       attributes: ['id'],
       where: { userUuid, revokedAt: null },
       order: [['createdAt', 'DESC']],
-      offset: sessionsToKeep,
+      offset: maxActiveSessions,
     });
 
     if (sessionsBeyondLimit.length === 0) {

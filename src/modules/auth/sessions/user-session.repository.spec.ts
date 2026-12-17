@@ -6,8 +6,8 @@ import { v4 } from 'uuid';
 import { SequelizeUserSessionRepository } from './user-session.repository';
 import { UserSessionModel } from './user-session.model';
 import { UserSession } from './user-session.domain';
-import { newUserSession } from '../../../test/fixtures';
-import { Time } from '../../lib/time';
+import { newUserSession } from '../../../../test/fixtures';
+import { Time } from '../../../lib/time';
 
 describe('SequelizeUserSessionRepository', () => {
   let repository: SequelizeUserSessionRepository;
@@ -133,7 +133,7 @@ describe('SequelizeUserSessionRepository', () => {
       });
     });
   });
-  describe('revokeActiveBeyondNewest', () => {
+  describe('revokeOldestActiveSessionsOverLimit', () => {
     it('When the user has more active sessions than the ones to keep, then the oldest ones are revoked and their ids returned', async () => {
       const now = Time.now();
       jest.useFakeTimers({ now });
@@ -153,7 +153,10 @@ describe('SequelizeUserSessionRepository', () => {
           oldestSessions as unknown as UserSessionModel[],
         ] as any);
 
-      const result = await repository.revokeActiveBeyondNewest(userUuid, 50);
+      const result = await repository.revokeOldestActiveSessionsOverLimit(
+        userUuid,
+        50,
+      );
 
       expect(result).toEqual(oldestSessionIds);
       expect(userSessionModel.findAll).toHaveBeenCalledWith({
@@ -174,7 +177,10 @@ describe('SequelizeUserSessionRepository', () => {
     it('When the user does not have more active sessions than the ones to keep, then nothing is revoked', async () => {
       jest.spyOn(userSessionModel, 'findAll').mockResolvedValueOnce([]);
 
-      const result = await repository.revokeActiveBeyondNewest(v4(), 50);
+      const result = await repository.revokeOldestActiveSessionsOverLimit(
+        v4(),
+        50,
+      );
 
       expect(result).toEqual([]);
       expect(userSessionModel.update).not.toHaveBeenCalled();

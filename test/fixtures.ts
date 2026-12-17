@@ -1,7 +1,9 @@
-import { v4 } from 'uuid';
+import { v4, v7 } from 'uuid';
 import { Time } from '../src/lib/time';
-import { UserSession } from '../src/modules/session/user-session.domain';
-import { type UserSessionAttributes } from '../src/modules/session/user-session.attributes';
+import {
+  UserSession,
+  type UserSessionAttributes,
+} from '../src/modules/auth/sessions/user-session.domain';
 import {
   ClientVersionPolicy,
   type ClientVersionPolicyAttributes,
@@ -293,7 +295,7 @@ export const newUserSession = (
   attributes?: Partial<UserSessionAttributes>,
 ): UserSession =>
   UserSession.build({
-    id: v4(),
+    id: v7(),
     userUuid: v4(),
     revokedAt: null,
     createdAt: Time.now(),

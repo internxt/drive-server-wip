@@ -9,8 +9,9 @@ import {
   PrimaryKey,
   Table,
 } from 'sequelize-typescript';
-import { UserModel } from '../user/user.model';
-import { type UserSessionAttributes } from './user-session.attributes';
+import { v7 } from 'uuid';
+import { type UserSessionAttributes } from './user-session.domain';
+import { UserModel } from '../../user/user.model';
 
 @Table({
   underscored: true,
@@ -19,7 +20,7 @@ import { type UserSessionAttributes } from './user-session.attributes';
 })
 export class UserSessionModel extends Model implements UserSessionAttributes {
   @PrimaryKey
-  @Default(DataType.UUIDV4)
+  @Default(() => v7())
   @Column(DataType.UUID)
   id: string;
 

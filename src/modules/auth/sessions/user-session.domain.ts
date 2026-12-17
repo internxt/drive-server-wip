@@ -1,4 +1,10 @@
-import { type UserSessionAttributes } from './user-session.attributes';
+export interface UserSessionAttributes {
+  id: string;
+  userUuid: string;
+  revokedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
 export class UserSession implements UserSessionAttributes {
   id: string;
@@ -23,9 +29,5 @@ export class UserSession implements UserSessionAttributes {
 
   static build(attributes: UserSessionAttributes): UserSession {
     return new UserSession(attributes);
-  }
-
-  isRevoked(): boolean {
-    return this.revokedAt !== null;
   }
 }
