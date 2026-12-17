@@ -106,6 +106,7 @@ import {
 import { FeatureLimitService } from '../feature-limit/feature-limit.service';
 import { KlaviyoTrackingService } from '../../externals/klaviyo/klaviyo-tracking.service';
 import { CaptchaGuard } from '../auth/captcha.guard';
+import { SessionId } from '../auth/decorators/session-id.decorator';
 
 type CreatedUser = Awaited<ReturnType<UserUseCases['createUser']>>;
 type CreatedUserKeys = Awaited<ReturnType<KeyServerUseCases['addKeysToUser']>>;
@@ -474,12 +475,17 @@ export class UserController {
   async getUserCredentials(
     @UserDecorator() user: User,
     @Param('uuid') uuid: string,
+    @SessionId() sessionId?: string,
   ): Promise<RefreshUserCredentialsDto> {
     if (uuid !== user.uuid) {
       throw new ForbiddenException();
     }
 
-    const userCredentials = await this.userUseCases.getUserCredentials(user);
+    const userCredentials = await this.userUseCases.getUserCredentials(
+      user,
+      undefined,
+      sessionId,
+    );
     return userCredentials;
   }
 
@@ -492,10 +498,12 @@ export class UserController {
   })
   async refreshToken(
     @UserDecorator() user: User,
+    @SessionId() sessionId?: string,
   ): Promise<RefreshUserTokensDto> {
     const userCredentials = await this.userUseCases.getUserCredentials(
       user,
       JWT_7DAYS_EXPIRATION,
+      sessionId,
     );
     return userCredentials;
   }
@@ -512,7 +520,10 @@ export class UserController {
   @ApiPaymentRequiredResponse({
     description: 'This user current tier does not allow CLI access',
   })
-  async cliRefresh(@UserDecorator() user: User): Promise<RefreshUserTokensDto> {
+  async cliRefresh(
+    @UserDecorator() user: User,
+    @SessionId() sessionId?: string,
+  ): Promise<RefreshUserTokensDto> {
     this.logger.log(
       { email: user.email, category: 'CLI-USER-REFRESH' },
       'Attempting CLI user refresh',
@@ -534,6 +545,7 @@ export class UserController {
       const userCredentials = await this.userUseCases.getUserCredentials(
         user,
         JWT_7DAYS_EXPIRATION,
+        sessionId,
       );
 
       this.logger.log(

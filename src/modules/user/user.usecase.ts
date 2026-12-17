@@ -75,6 +75,7 @@ import { SequelizeWorkspaceRepository } from '../workspaces/repositories/workspa
 import { type UserNotificationTokens } from './user-notification-tokens.domain';
 import { type RegisterNotificationTokenDto } from './dto/register-notification-token.dto';
 import { type LoginAccessDto } from '../auth/dto/login-access.dto';
+import { UserSessionService } from '../auth/sessions/user-session.service';
 import { type UpdateProfileDto } from './dto/update-profile.dto';
 import { isUUID } from 'class-validator';
 import { KeyServerUseCases } from '../keyserver/key-server.usecase';
@@ -175,6 +176,7 @@ export class UserUseCases {
     private readonly cacheManager: CacheManagerService,
     private readonly asymmetricEncryptionService: AsymmetricEncryptionService,
     private readonly mailService: MailService,
+    private readonly userSessionService: UserSessionService,
   ) {}
 
   async getCachedAvatar(user: User): Promise<string | null> {
@@ -1016,8 +1018,11 @@ export class UserUseCases {
     customIat?: number,
     tokenExpirationTime: string | number = '3d',
     platform?: string,
+    sessionId?: string,
   ): Promise<{ token: string; newToken: string }> {
     const jti = v4();
+    const sid =
+      sessionId ?? (await this.userSessionService.createSession(user.uuid)).id;
 
     const availableWorkspaces =
       await this.workspaceRepository.findUserAvailableWorkspaces(user.uuid);
@@ -1035,6 +1040,7 @@ export class UserUseCases {
     const newToken = Sign(
       {
         jti,
+        sid,
         sub: user.uuid,
         payload: {
           uuid: user.uuid,
@@ -2294,10 +2300,24 @@ export class UserUseCases {
     }
   }
 
-  async getUserCredentials(user: User, tokenExpirationTime?: string | number) {
+  async getUserCredentials(
+    user: User,
+    tokenExpirationTime?: string | number,
+    sessionId?: string,
+  ) {
+    if (sessionId && !(await this.userSessionService.isActive(sessionId))) {
+      throw new UnauthorizedException();
+    }
+
     const [{ token: oldToken, newToken }, avatar, rootFolder, keys] =
       await Promise.all([
-        this.getAuthTokens(user, undefined, tokenExpirationTime),
+        this.getAuthTokens(
+          user,
+          undefined,
+          tokenExpirationTime,
+          undefined,
+          sessionId,
+        ),
         this.getAvatarUrl(user.avatar),
         this.getOrCreateUserRootFolderAndBucket(user),
         this.keyServerUseCases.findUserKeys(user.id),
