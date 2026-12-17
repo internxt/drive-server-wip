@@ -2098,12 +2098,12 @@ describe('Sharing Use Cases', () => {
       expect(sharingRepository.deleteInvite).toHaveBeenCalledWith(invite);
     });
 
-    it('When invite not found, then it throws UserNotFoundError', async () => {
+    it('When invite not found, then it throws NotFoundException', async () => {
       sharingRepository.getInviteById.mockResolvedValue(null);
 
       await expect(
         sharingService.removeInvite(owner, invite.id),
-      ).rejects.toThrow();
+      ).rejects.toThrow(NotFoundException);
     });
 
     it('When item not found, then it throws NotFoundException', async () => {

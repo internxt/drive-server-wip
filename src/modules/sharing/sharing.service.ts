@@ -34,7 +34,7 @@ import { FileUseCases } from '../file/file.usecase';
 import { FolderUseCases } from '../folder/folder.usecase';
 import { File, type FileAttributes, FileStatus } from '../file/file.domain';
 import { type Folder } from '../folder/folder.domain';
-import { UserNotFoundError, UserUseCases } from '../user/user.usecase';
+import { UserUseCases } from '../user/user.usecase';
 import { type AcceptInviteDto } from './dto/accept-invite.dto';
 import { type UpdateSharingRoleDto } from './dto/update-sharing-role.dto';
 import getEnv from '../../config/configuration';
@@ -1315,7 +1315,7 @@ export class SharingService {
     const invite = await this.sharingRepository.getInviteById(id);
 
     if (!invite) {
-      throw new UserNotFoundError();
+      throw new NotFoundException('Invitation not found');
     }
 
     let item: Item;
