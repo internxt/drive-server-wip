@@ -314,7 +314,16 @@ describe('WorkspacesUsecases', () => {
           encryptionAlgorithm: '',
         }),
       ).resolves.not.toThrow();
-      expect(mailerService.sendWorkspaceUserInvitation).toHaveBeenCalled();
+      expect(mailerService.sendWorkspaceUserInvitation).toHaveBeenCalledWith(
+        expect.any(String),
+        invitedUser.email,
+        workspace.name,
+        {
+          acceptUrl: expect.stringMatching(/\/accept$/),
+          declineUrl: expect.stringMatching(/\/decline$/),
+        },
+        expect.any(Object),
+      );
     });
 
     it('When workspace has no more slots left, then it should throw', async () => {
@@ -1792,7 +1801,7 @@ describe('WorkspacesUsecases', () => {
   });
 
   describe('getOwnerAvailableSpace', () => {
-    it('Should return the owner\'s available space', async () => {
+    it("Should return the owner's available space", async () => {
       const owner = newUser();
       const workspace = newWorkspace({ owner });
       const ownerWorkspaceUser = newWorkspaceUser({
@@ -2213,7 +2222,7 @@ describe('WorkspacesUsecases', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('When new space to be assigned is less than the user\'s used space, then it should throw', async () => {
+    it("When new space to be assigned is less than the user's used space, then it should throw", async () => {
       const workspace = newWorkspace();
       const member = newWorkspaceUser({ attributes: { spaceLimit: 500 } });
       const workspaceUser = newUser();
@@ -5493,7 +5502,7 @@ describe('WorkspacesUsecases', () => {
         expect(folderUseCases.moveFolder).not.toHaveBeenCalled();
       });
 
-      it('When owner doesn\'t have enough free space then it shoudl throw', async () => {
+      it("When owner doesn't have enough free space then it shoudl throw", async () => {
         const workspaceOwner = newUser();
         const workspaceNetworkUser = newUser();
         const member = newUser();
@@ -5542,7 +5551,7 @@ describe('WorkspacesUsecases', () => {
         ).rejects.toThrow(BadRequestException);
       });
 
-      it('When user is not the owner of the workspace, then it should move the member\'s root folder to the workspace owner\'s root folder', async () => {
+      it("When user is not the owner of the workspace, then it should move the member's root folder to the workspace owner's root folder", async () => {
         const workspaceOwner = newUser();
         const workspaceNetworkUser = newUser();
         const member = newUser();

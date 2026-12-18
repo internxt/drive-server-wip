@@ -2302,10 +2302,15 @@ describe('User Controller', () => {
         mockResult as any,
       );
 
-      const result =
-        await userController.acceptAttemptChangeEmail('encrypted-id');
+      const user = newUser();
+
+      const result = await userController.acceptAttemptChangeEmail(
+        user,
+        'encrypted-id',
+      );
 
       expect(userUseCases.acceptAttemptChangeEmail).toHaveBeenCalledWith(
+        user,
         'encrypted-id',
       );
       expect(result).toEqual(mockResult);

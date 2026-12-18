@@ -14,6 +14,7 @@ import { Time } from '../../lib/time';
 import { CacheManagerService } from '../cache-manager/cache-manager.service';
 import { FeatureLimitService } from '../feature-limit/feature-limit.service';
 import { type Tier } from '../feature-limit/domain/tier.domain';
+import { JwtType } from './constants';
 
 export interface JwtAuthInfo {
   platform?: string;
@@ -36,6 +37,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       secretOrKey: configService.get('secrets.jwt'),
+      algorithms: ['HS256'],
     });
   }
 
@@ -45,13 +47,15 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
         throw new UnauthorizedException('Old token version detected');
       }
 
-      const jti = payload.jti;
-      if (jti) {
-        const isBlacklisted =
-          await this.cacheManagerService.isJwtBlacklisted(jti);
-        if (isBlacklisted) {
-          throw new UnauthorizedException();
-        }
+      if (!this.isSessionToken(payload)) {
+        throw new UnauthorizedException();
+      }
+
+      const isBlacklisted = await this.cacheManagerService.isJwtBlacklisted(
+        payload.jti,
+      );
+      if (isBlacklisted) {
+        throw new UnauthorizedException();
       }
 
       const { uuid, platform } = payload.payload;
@@ -106,5 +110,14 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
       );
       throw new UnauthorizedException();
     }
+  }
+
+  private isSessionToken(payload): boolean {
+    const hasSessionClaims = !!payload.jti && !!payload.sub;
+    const isEmailActionToken = !!payload.payload.action;
+    const isAnotherTokenType =
+      !!payload.type && payload.type !== JwtType.Session;
+
+    return hasSessionClaims && !isEmailActionToken && !isAnotherTokenType;
   }
 }

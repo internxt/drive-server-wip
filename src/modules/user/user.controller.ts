@@ -988,9 +988,10 @@ export class UserController {
     }),
   })
   async acceptAttemptChangeEmail(
+    @UserDecorator() user: User,
     @Param('encryptedAttemptChangeEmailId') id: string,
   ) {
-    const result = await this.userUseCases.acceptAttemptChangeEmail(id);
+    const result = await this.userUseCases.acceptAttemptChangeEmail(user, id);
 
     this.logger.log(
       `[EMAIL_CHANGE] Email changed for user: ${result.newAuthentication.user.uuid}, oldEmail: ${result.oldEmail}, newEmail: ${result.newEmail}`,
