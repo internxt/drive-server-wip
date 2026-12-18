@@ -18,7 +18,12 @@ import { SequelizeFolderRepository } from '../folder/folder.repository';
 import { type Workspace } from '../workspaces/domains/workspaces.domain';
 import { SequelizeFeatureLimitsRepository } from '../feature-limit/feature-limit.repository';
 import { type Limit } from '../feature-limit/domain/limit.domain';
-import { FeatureNameLimitMap } from './constants';
+import { LimitLabels } from '../feature-limit/limits.enum';
+import {
+  FeatureNameLimitMap,
+  FileVersioningFeature,
+  FileVersioningLimitLabels,
+} from './constants';
 import { FileUseCases } from '../file/file.usecase';
 
 @Injectable()
@@ -412,10 +417,15 @@ export class GatewayUseCases {
     userUuid: string,
     externalLimitName: string,
     value: string,
+    referenceTierId?: string,
   ): Promise<void> {
     const user = await this.userRepository.findByUuid(userUuid);
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+
+    if (externalLimitName === FileVersioningFeature && value === 'true') {
+      return this.overrideFileVersioningFromTier(user.uuid, referenceTierId);
     }
 
     if (!Object.hasOwn(FeatureNameLimitMap, externalLimitName)) {
@@ -436,5 +446,38 @@ export class GatewayUseCases {
     }
 
     await this.limitsRepository.upsertOverriddenLimit(user.uuid, limit);
+  }
+
+  private async overrideFileVersioningFromTier(
+    userUuid: string,
+    referenceTierId?: string,
+  ): Promise<void> {
+    if (!referenceTierId) {
+      throw new BadRequestException(
+        'A reference tier is required to enable file versioning',
+      );
+    }
+
+    const limits = await this.limitsRepository.findLimitsByLabelsAndTier(
+      referenceTierId,
+      FileVersioningLimitLabels,
+    );
+    const isEnabledInTier = limits.some(
+      ({ label, value }) =>
+        label === LimitLabels.FileVersionEnabled && value === 'true',
+    );
+
+    if (
+      !isEnabledInTier ||
+      limits.length !== FileVersioningLimitLabels.length
+    ) {
+      throw new BadRequestException(
+        `The tier '${referenceTierId}' does not have file versioning`,
+      );
+    }
+
+    for (const limit of limits) {
+      await this.limitsRepository.upsertOverriddenLimit(userUuid, limit);
+    }
   }
 }

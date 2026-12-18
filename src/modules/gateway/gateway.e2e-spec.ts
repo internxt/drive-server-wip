@@ -2,6 +2,7 @@ import { createMock } from '@golevelup/ts-jest';
 import { HttpStatus } from '@nestjs/common';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { getModelToken } from '@nestjs/sequelize';
+import request from 'supertest';
 import { v4 } from 'uuid';
 import { createTestApp } from '../../../test/helpers/test-app.helper';
 import {
@@ -20,6 +21,7 @@ import { MailerService } from '../../externals/mailer/mailer.service';
 import { PreCreatedUserModel } from '../user/pre-created-users.model';
 import { TierModel } from '../feature-limit/models/tier.model';
 import { LimitLabels } from '../feature-limit/limits.enum';
+import { SequelizeFeatureLimitsRepository } from '../feature-limit/feature-limit.repository';
 
 describe('Gateway', () => {
   let app: NestExpressApplication;
@@ -270,11 +272,111 @@ describe('Gateway', () => {
       expect(response.status).toBe(HttpStatus.NOT_FOUND);
     });
 
-    async function registeredUserUuid(): Promise<string> {
+    describe('File versioning', () => {
+      const fileVersioningLabels = [
+        LimitLabels.FileVersionEnabled,
+        LimitLabels.FileVersionMaxSize,
+        LimitLabels.FileVersionRetentionDays,
+        LimitLabels.FileVersionMaxNumber,
+      ];
+
+      it('When it is enabled from a reference tier, then the user gets the file versioning limits of that tier', async () => {
+        const registered = await registeredUser();
+        const premiumTierId = await tierIdByLabel('premium_individual');
+
+        const response = await gateway().overrideLimit(
+          registered.user.uuid,
+          'fileVersioning',
+          'true',
+          premiumTierId,
+        );
+
+        expect(response.status).toBe(HttpStatus.OK);
+        const premiumLimits = await app
+          .get(SequelizeFeatureLimitsRepository)
+          .findLimitsByLabelsAndTier(premiumTierId, fileVersioningLabels);
+        expect(sortByLabel(await overridesOf(registered.user.uuid))).toEqual(
+          sortByLabel(
+            premiumLimits.map(({ label, value }) => ({ label, value })),
+          ),
+        );
+        expect((await fileLimitsOf(registered)).versioning.enabled).toBe(true);
+      });
+
+      it('When it is disabled after being enabled, then the user can no longer version files', async () => {
+        const registered = await registeredUser();
+        const premiumTierId = await tierIdByLabel('premium_individual');
+        await gateway()
+          .overrideLimit(
+            registered.user.uuid,
+            'fileVersioning',
+            'true',
+            premiumTierId,
+          )
+          .expect(HttpStatus.OK);
+
+        const response = await gateway().overrideLimit(
+          registered.user.uuid,
+          'fileVersioning',
+          'false',
+        );
+
+        expect(response.status).toBe(HttpStatus.OK);
+        expect((await fileLimitsOf(registered)).versioning.enabled).toBe(false);
+      });
+
+      it('When it is enabled without a reference tier or with a tier without file versioning, then a bad request error is thrown', async () => {
+        const uuid = (await registeredUser()).user.uuid;
+        const freeTierId = await tierIdByLabel('free_individual');
+
+        const responses = [
+          await gateway().overrideLimit(uuid, 'fileVersioning', 'true'),
+          await gateway().overrideLimit(
+            uuid,
+            'fileVersioning',
+            'true',
+            freeTierId,
+          ),
+        ];
+
+        expect(responses.map(({ status }) => status)).toEqual([
+          HttpStatus.BAD_REQUEST,
+          HttpStatus.BAD_REQUEST,
+        ]);
+        expect(await overridesOf(uuid)).toEqual([]);
+      });
+
+      async function tierIdByLabel(label: string): Promise<string> {
+        const tier = await app
+          .get<typeof TierModel>(getModelToken(TierModel))
+          .findOne({ where: { label } });
+
+        return tier.id;
+      }
+
+      async function fileLimitsOf(registered: TestUserContext) {
+        const { body } = await request(app.getHttpServer())
+          .get('/files/limits')
+          .set('Authorization', `Bearer ${registered.token}`)
+          .expect(HttpStatus.OK);
+
+        return body;
+      }
+
+      function sortByLabel<T extends { label: string }>(limits: T[]): T[] {
+        return [...limits].sort((a, b) => a.label.localeCompare(b.label));
+      }
+    });
+
+    async function registeredUser(): Promise<TestUserContext> {
       const registered = await createTestUser(app);
       registeredUsers.push(registered);
 
-      return registered.user.uuid;
+      return registered;
+    }
+
+    async function registeredUserUuid(): Promise<string> {
+      return (await registeredUser()).user.uuid;
     }
 
     async function overridesOf(uuid: string) {

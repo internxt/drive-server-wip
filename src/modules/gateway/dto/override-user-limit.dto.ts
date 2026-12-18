@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID } from 'class-validator';
 
 export class OverrideUserLimitDto {
   @ApiProperty({
@@ -16,4 +16,14 @@ export class OverrideUserLimitDto {
   @IsNotEmpty()
   @IsString()
   value: string;
+
+  @ApiProperty({
+    example: '5c1a5a6a-0f3e-4c0e-9a39-3d1d5b8b1f2a',
+    description:
+      'Tier whose limits are given to the user. Required to enable fileVersioning',
+    required: false,
+  })
+  @IsOptional()
+  @IsUUID()
+  referenceTierId?: string;
 }
