@@ -34,7 +34,7 @@ import { FileUseCases } from '../file/file.usecase';
 import { FolderUseCases } from '../folder/folder.usecase';
 import { File, type FileAttributes, FileStatus } from '../file/file.domain';
 import { type Folder } from '../folder/folder.domain';
-import { UserNotFoundError, UserUseCases } from '../user/user.usecase';
+import { UserUseCases } from '../user/user.usecase';
 import { type AcceptInviteDto } from './dto/accept-invite.dto';
 import { type UpdateSharingRoleDto } from './dto/update-sharing-role.dto';
 import getEnv from '../../config/configuration';
@@ -53,7 +53,7 @@ import {
 import { type GetInviteDto, type GetInvitesDto } from './dto/get-invites.dto';
 import { ConfigService } from '@nestjs/config';
 import { MailerService } from '../../externals/mailer/mailer.service';
-import { Sign, signWithExpiry } from '../../middlewares/passport';
+import { signWithExpiry } from '../../middlewares/passport';
 import { type CreateSharingDto } from './dto/create-sharing.dto';
 import { aes } from '@internxt/lib';
 import { BridgeService } from '../../externals/bridge/bridge.service';
@@ -1136,10 +1136,6 @@ export class SharingService {
     const createdInvite = await this.sharingRepository.createInvite(invite);
 
     if (createInviteDto.notifyUser && !isUserPreCreated) {
-      const authToken = Sign(
-        this.usersUsecases.getNewTokenPayload(userJoining),
-        this.configService.get('secrets.jwt'),
-      );
       new MailerService(this.configService)
         .sendInvitationToSharingReceivedEmail(
           user.email,
@@ -1148,10 +1144,10 @@ export class SharingService {
           {
             acceptUrl: `${this.configService.get(
               'clients.drive.web',
-            )}/sharings/${createdInvite.id}/accept?token=${authToken}`,
+            )}/sharings/${createdInvite.id}/accept`,
             declineUrl: `${this.configService.get(
               'clients.drive.web',
-            )}/sharings/${createdInvite.id}/decline?token=${authToken}`,
+            )}/sharings/${createdInvite.id}/decline`,
             message: createInviteDto.notificationMessage || '',
           },
         )
@@ -1324,7 +1320,7 @@ export class SharingService {
     const invite = await this.sharingRepository.getInviteById(id);
 
     if (!invite) {
-      throw new UserNotFoundError();
+      throw new NotFoundException('Invitation not found');
     }
 
     let item: Item;

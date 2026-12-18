@@ -2,6 +2,7 @@ import { createMock } from '@golevelup/ts-jest';
 import { HttpStatus } from '@nestjs/common';
 import { type NestExpressApplication } from '@nestjs/platform-express';
 import { getModelToken } from '@nestjs/sequelize';
+import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { v4 } from 'uuid';
 import getEnv from '../../config/configuration';
@@ -19,7 +20,10 @@ import { CryptoService } from '../../externals/crypto/crypto.service';
 import { TierModel } from '../feature-limit/models/tier.model';
 import { SequelizeFeatureLimitsRepository } from '../feature-limit/feature-limit.repository';
 import { Op } from 'sequelize';
-import { createTestUser } from '../../../test/helpers/user.helper';
+import {
+  createTestUser,
+  type TestUserContext,
+} from '../../../test/helpers/user.helper';
 import {
   gatewayClient,
   trustGatewayKeys,
@@ -32,6 +36,8 @@ import { RoleModel, SharingInviteModel, SharingModel } from '../sharing/models';
 import { HYBRID_ALGORITHM } from '../sharing/sharing.domain';
 import { Time } from '../../lib/time';
 import { UserUseCases } from './user.usecase';
+import { buildAccountSetupUrl } from './account-setup-link';
+import { Sign } from '../../middlewares/passport';
 import {
   EmailLinkTokenAction,
   signEmailLinkToken,
@@ -475,6 +481,78 @@ describe('User Registration E2E', () => {
       const user = await signUpFromInvitationLink(email, invitation);
 
       expect(await whoIsInvited(invitation)).not.toBe(user.uuid);
+    });
+  });
+
+  describe('GET /users/refresh - Session renewal', () => {
+    let account: TestUserContext;
+
+    const renewSessionWith = (token: string) =>
+      request(app.getHttpServer())
+        .get('/users/refresh')
+        .set('Authorization', `Bearer ${token}`);
+
+    const getTokenFromLink = (link: string) => link.split('/').pop();
+
+    beforeEach(async () => {
+      account = await createTestUser(app);
+      cleanups.push(account.cleanup);
+      mailer.send.mockClear();
+      mailer.sendAutoAccountUnblockEmail.mockClear();
+    });
+
+    it('When a session without type is renewed, then the new session has the session type', async () => {
+      const response = await renewSessionWith(account.token).expect(
+        HttpStatus.OK,
+      );
+
+      expect(jwt.decode(response.body.newToken)).toMatchObject({
+        type: 'session',
+        sub: account.user.uuid,
+      });
+    });
+
+    it('When a session with type is renewed, then it is accepted', async () => {
+      const { newToken } = await userUseCases.getAuthTokens(account.user);
+
+      await renewSessionWith(newToken).expect(HttpStatus.OK);
+    });
+
+    it('When the token comes from the account recovery email, then it is rejected', async () => {
+      await userUseCases.sendAccountRecoveryEmail(account.user.email);
+      const [, , { recovery_url: link }] = mailer.send.mock
+        .calls[0] as unknown as [string, string, { recovery_url: string }];
+
+      await renewSessionWith(getTokenFromLink(link)).expect(
+        HttpStatus.UNAUTHORIZED,
+      );
+    });
+
+    it('When the token comes from the account unblock email, then it is rejected but still unblocks the account', async () => {
+      await userUseCases.sendAccountUnblockEmail(account.user.email);
+      const [, link] = mailer.sendAutoAccountUnblockEmail.mock.calls[0];
+      const token = getTokenFromLink(link);
+
+      await renewSessionWith(token).expect(HttpStatus.UNAUTHORIZED);
+      await request(app.getHttpServer())
+        .put('/users/unblock-account')
+        .send({ token })
+        .expect(HttpStatus.OK);
+    });
+
+    it('When the token comes from the account setup email, then it is rejected', async () => {
+      const { token } = buildAccountSetupUrl(account.user.uuid, Time.now());
+
+      await renewSessionWith(token).expect(HttpStatus.UNAUTHORIZED);
+    });
+
+    it('When the token comes from an invitation email, then it is rejected', async () => {
+      const token = Sign(
+        { payload: { uuid: account.user.uuid, email: account.user.email } },
+        getEnv().secrets.jwt,
+      );
+
+      await renewSessionWith(token).expect(HttpStatus.UNAUTHORIZED);
     });
   });
 

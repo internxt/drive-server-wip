@@ -70,6 +70,7 @@ import getEnv from '../../config/configuration';
 import { MailTypes } from '../security/mail-limit/mailTypes';
 import { SequelizeMailLimitRepository } from '../security/mail-limit/mail-limit.repository';
 import { Time } from '../../lib/time';
+import { JwtType } from '../auth/constants';
 import { SequelizeFeatureLimitsRepository } from '../feature-limit/feature-limit.repository';
 import { SequelizeWorkspaceRepository } from '../workspaces/repositories/workspaces.repository';
 import { type UserNotificationTokens } from './user-notification-tokens.domain';
@@ -910,23 +911,6 @@ export class UserUseCases {
     ];
   }
 
-  getNewTokenPayload(userData: any) {
-    return {
-      payload: {
-        uuid: userData.uuid,
-        email: userData.email,
-        name: userData.name,
-        lastname: userData.lastname,
-        username: userData.username,
-        sharedWorkspace: true,
-        networkCredentials: {
-          user: userData.bridgeUser,
-        },
-      },
-      iat: getTokenDefaultIat(),
-    };
-  }
-
   async invitationAccepted(
     referrerId: User['id'],
     referred: { email: string; uuid: string },
@@ -1034,6 +1018,7 @@ export class UserUseCases {
     );
     const newToken = Sign(
       {
+        type: JwtType.Session,
         jti,
         sub: user.uuid,
         payload: {

@@ -775,7 +775,6 @@ describe('User use cases', () => {
       jest
         .spyOn(userRepository, 'findByUuid')
         .mockResolvedValueOnce(User.build({ ...user }));
-      jest.spyOn(userUseCases, 'getNewTokenPayload').mockReturnValue({} as any);
       jest.spyOn(configService, 'get').mockReturnValueOnce('a-secret-key');
 
       const result = await userUseCases.acceptAttemptChangeEmail(encryptedId);
@@ -952,6 +951,7 @@ describe('User use cases', () => {
 
       expect(Sign).toHaveBeenCalledWith(
         {
+          type: 'session',
           jti: expect.stringMatching('[a-f0-9-]{36}'),
           sub: user.uuid,
           payload: {
@@ -998,6 +998,7 @@ describe('User use cases', () => {
 
       expect(Sign).toHaveBeenCalledWith(
         {
+          type: 'session',
           jti: expect.stringMatching('[a-f0-9-]{36}'),
           sub: user.uuid,
           payload: {
@@ -1043,6 +1044,7 @@ describe('User use cases', () => {
 
       expect(Sign).toHaveBeenCalledWith(
         {
+          type: 'session',
           jti: expect.stringMatching('[a-f0-9-]{36}'),
           sub: user.uuid,
           payload: {
@@ -2223,9 +2225,6 @@ describe('User use cases', () => {
         .mockResolvedValue([rootFolder, newFolder(), newFolder()]);
 
       jest.spyOn(configService, 'get').mockReturnValue('jwt-secret');
-      jest
-        .spyOn(userUseCases, 'getNewTokenPayload')
-        .mockReturnValue({ uuid: userMock.uuid } as any);
 
       const result = await userUseCases.createUser({
         email: userMock.email,
@@ -2516,9 +2515,6 @@ describe('User use cases', () => {
         .spyOn(userUseCases, 'createInitialFolders')
         .mockResolvedValue([rootFolder, newFolder(), newFolder()]);
       jest.spyOn(configService, 'get').mockReturnValue('config-value');
-      jest
-        .spyOn(userUseCases, 'getNewTokenPayload')
-        .mockReturnValue({ uuid: createdUserRow.uuid } as any);
       jest
         .spyOn(keyServerUseCases, 'parseKeysInput')
         .mockReturnValue({ ecc: eccKeys, kyber: kyberKeys });
@@ -4701,36 +4697,6 @@ describe('User use cases', () => {
           false,
         ),
       ).rejects.toThrow(BadRequestException);
-    });
-  });
-
-  describe('getNewTokenPayload', () => {
-    it('When getting new token payload, then it should return formatted payload', () => {
-      const userData = {
-        uuid: v4(),
-        email: 'test@example.com',
-        name: 'Test',
-        lastname: 'User',
-        username: 'testuser',
-        bridgeUser: 'bridge-user',
-      };
-
-      const result = userUseCases.getNewTokenPayload(userData);
-
-      expect(result).toEqual({
-        payload: {
-          uuid: userData.uuid,
-          email: userData.email,
-          name: userData.name,
-          lastname: userData.lastname,
-          username: userData.username,
-          sharedWorkspace: true,
-          networkCredentials: {
-            user: userData.bridgeUser,
-          },
-        },
-        iat: getTokenDefaultIat(),
-      });
     });
   });
 
