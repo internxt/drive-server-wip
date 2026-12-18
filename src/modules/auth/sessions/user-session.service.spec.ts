@@ -52,19 +52,59 @@ describe('UserSessionService', () => {
     });
   });
 
-  describe('refreshSession', () => {
-    it.each([true, false])(
-      'When a session is refreshed, then it tells if the session still exists (%s)',
-      async (exists) => {
-        const sessionId = v4();
-        jest
-          .spyOn(userSessionRepository, 'updateLastRefreshedAt')
-          .mockResolvedValueOnce(exists);
+  describe('refreshOrCreateSession', () => {
+    it('When the session exists, then it is refreshed and kept', async () => {
+      const session = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'updateLastRefreshedAt')
+        .mockResolvedValueOnce(true);
 
-        const result = await userSessionService.refreshSession(sessionId);
+      const result = await userSessionService.refreshOrCreateSession(
+        session.userUuid,
+        session.id,
+      );
 
-        expect(result).toBe(exists);
-      },
-    );
+      expect(result).toBe(session.id);
+      expect(userSessionRepository.updateLastRefreshedAt).toHaveBeenCalledWith(
+        session.id,
+      );
+      expect(userSessionRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('When the session no longer exists, then a new session is created', async () => {
+      const newSession = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'updateLastRefreshedAt')
+        .mockResolvedValueOnce(false);
+      jest
+        .spyOn(userSessionRepository, 'create')
+        .mockResolvedValueOnce(newSession);
+
+      const result = await userSessionService.refreshOrCreateSession(
+        newSession.userUuid,
+        v4(),
+      );
+
+      expect(result).toBe(newSession.id);
+      expect(userSessionRepository.create).toHaveBeenCalledWith(
+        newSession.userUuid,
+      );
+    });
+
+    it('When there is no session yet, then a new session is created', async () => {
+      const newSession = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'create')
+        .mockResolvedValueOnce(newSession);
+
+      const result = await userSessionService.refreshOrCreateSession(
+        newSession.userUuid,
+      );
+
+      expect(result).toBe(newSession.id);
+      expect(
+        userSessionRepository.updateLastRefreshedAt,
+      ).not.toHaveBeenCalled();
+    });
   });
 });

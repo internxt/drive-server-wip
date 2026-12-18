@@ -26,9 +26,20 @@ export class UserSessionService {
     return session;
   }
 
-  async refreshSession(
-    sessionId: UserSessionAttributes['id'],
-  ): Promise<boolean> {
-    return this.userSessionRepository.updateLastRefreshedAt(sessionId);
+  async refreshOrCreateSession(
+    userUuid: UserSessionAttributes['userUuid'],
+    sessionId?: UserSessionAttributes['id'],
+  ): Promise<UserSessionAttributes['id']> {
+    const wasRefreshed =
+      sessionId &&
+      (await this.userSessionRepository.updateLastRefreshedAt(sessionId));
+
+    if (wasRefreshed) {
+      return sessionId;
+    }
+
+    const session = await this.createSession(userUuid);
+
+    return session.id;
   }
 }

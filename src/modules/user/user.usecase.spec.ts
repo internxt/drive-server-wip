@@ -974,12 +974,11 @@ describe('User use cases', () => {
     beforeEach(() => {
       jest.spyOn(configService, 'get').mockReturnValueOnce(jwtSecret);
       jest
-        .spyOn(userUseCases['userSessionService'], 'createSession')
-        .mockResolvedValue(session);
+        .spyOn(userUseCases['userSessionService'], 'refreshOrCreateSession')
+        .mockResolvedValue(session.id);
     });
 
-    it('When a session is given, then the token belongs to that session and no new session is created', async () => {
-      const existingSessionId = v4();
+    it('When tokens are issued for a session, then that session is refreshed and set in the token', async () => {
       jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
 
       await userUseCases.getAuthTokens(
@@ -987,27 +986,12 @@ describe('User use cases', () => {
         undefined,
         '3d',
         undefined,
-        existingSessionId,
+        session.id,
       );
 
       expect(
-        userUseCases['userSessionService'].createSession,
-      ).not.toHaveBeenCalled();
-      expect(Sign).toHaveBeenCalledWith(
-        expect.objectContaining({ sid: existingSessionId }),
-        jwtSecret,
-        '3d',
-      );
-    });
-
-    it('When no session is given, then a new session is created for the user', async () => {
-      jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
-
-      await userUseCases.getAuthTokens(user);
-
-      expect(
-        userUseCases['userSessionService'].createSession,
-      ).toHaveBeenCalledWith(user.uuid);
+        userUseCases['userSessionService'].refreshOrCreateSession,
+      ).toHaveBeenCalledWith(user.uuid, session.id);
       expect(Sign).toHaveBeenCalledWith(
         expect.objectContaining({ sid: session.id }),
         jwtSecret,
@@ -5863,30 +5847,9 @@ describe('User use cases', () => {
         expect(result).toMatchObject(expectedCredentials);
       });
 
-      it('When the session of the token is no longer active, then the credentials are not renewed', async () => {
+      it('When the token belongs to a session, then the new tokens are issued for that session', async () => {
         const testUser = newUser();
         const sessionId = v4();
-        jest
-          .spyOn(userUseCases['userSessionService'], 'refreshSession')
-          .mockResolvedValueOnce(false);
-        jest.spyOn(userUseCases, 'getAuthTokens');
-
-        const result = userUseCases.getUserCredentials(
-          testUser,
-          '7d',
-          sessionId,
-        );
-
-        await expect(result).rejects.toThrow(UnauthorizedException);
-        expect(userUseCases.getAuthTokens).not.toHaveBeenCalled();
-      });
-
-      it('When the session of the token is active, then the new tokens keep that session', async () => {
-        const testUser = newUser();
-        const sessionId = v4();
-        jest
-          .spyOn(userUseCases['userSessionService'], 'refreshSession')
-          .mockResolvedValueOnce(true);
         jest
           .spyOn(userUseCases, 'getAuthTokens')
           .mockResolvedValueOnce({ token: 'token', newToken: 'newToken' });

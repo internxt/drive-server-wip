@@ -1005,8 +1005,10 @@ export class UserUseCases {
     sessionId?: string,
   ): Promise<{ token: string; newToken: string }> {
     const jti = v4();
-    const sid =
-      sessionId ?? (await this.userSessionService.createSession(user.uuid)).id;
+    const sid = await this.userSessionService.refreshOrCreateSession(
+      user.uuid,
+      sessionId,
+    );
 
     const availableWorkspaces =
       await this.workspaceRepository.findUserAvailableWorkspaces(user.uuid);
@@ -2294,13 +2296,6 @@ export class UserUseCases {
     tokenExpirationTime?: string | number,
     sessionId?: string,
   ) {
-    if (
-      sessionId &&
-      !(await this.userSessionService.refreshSession(sessionId))
-    ) {
-      throw new UnauthorizedException();
-    }
-
     const [{ token: oldToken, newToken }, avatar, rootFolder, keys] =
       await Promise.all([
         this.getAuthTokens(
