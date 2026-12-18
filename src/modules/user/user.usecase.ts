@@ -1592,6 +1592,7 @@ export class UserUseCases {
     const attempt = await this.attemptChangeEmailRepository.create({
       userUuid: user.uuid,
       newEmail,
+      expiresAt: Time.dateWithTimeAdded(7, 'day'),
     });
 
     const encryptedId = this.cryptoService.encryptText(attempt.id.toString());
@@ -1621,7 +1622,7 @@ export class UserUseCases {
     return { isExpired: attemptChangeEmail.isExpired };
   }
 
-  async acceptAttemptChangeEmail(encryptedId: string) {
+  async acceptAttemptChangeEmail(requester: User, encryptedId: string) {
     const attemptChangeEmailId = parseInt(
       this.cryptoService.decryptText(encryptedId),
     );
@@ -1629,11 +1630,14 @@ export class UserUseCases {
     const attemptChangeEmail =
       await this.attemptChangeEmailRepository.getOneById(attemptChangeEmailId);
 
-    if (!attemptChangeEmail) {
+    if (attemptChangeEmail?.userUuid !== requester.uuid) {
       throw new AttemptChangeEmailNotFoundException();
     }
 
-    if (attemptChangeEmail.isExpired) {
+    const wasRequestedBeforePasswordChange =
+      requester.lastPasswordChangedAt > attemptChangeEmail.createdAt;
+
+    if (attemptChangeEmail.isExpired || wasRequestedBeforePasswordChange) {
       throw new AttemptChangeEmailHasExpiredException();
     }
 

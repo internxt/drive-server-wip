@@ -777,7 +777,10 @@ describe('User use cases', () => {
         .mockResolvedValueOnce(User.build({ ...user }));
       jest.spyOn(configService, 'get').mockReturnValueOnce('a-secret-key');
 
-      const result = await userUseCases.acceptAttemptChangeEmail(encryptedId);
+      const result = await userUseCases.acceptAttemptChangeEmail(
+        user,
+        encryptedId,
+      );
 
       expect(result).toMatchObject({
         oldEmail: user.email,
@@ -800,20 +803,62 @@ describe('User use cases', () => {
         .mockResolvedValue(undefined);
 
       await expect(
-        userUseCases.acceptAttemptChangeEmail('encryptedId'),
+        userUseCases.acceptAttemptChangeEmail(user, 'encryptedId'),
       ).rejects.toThrow(AttemptChangeEmailNotFoundException);
+    });
+
+    it('When the change was requested by another account, then it is rejected and no email changes', async () => {
+      const anotherUser = newUser();
+      jest.spyOn(cryptoService, 'decryptText').mockReturnValue('1');
+      jest.spyOn(attemptChangeEmailRepository, 'getOneById').mockResolvedValue(
+        createMock<AttemptChangeEmailModel>({
+          userUuid: user.uuid,
+          isExpired: false,
+          isVerified: false,
+        }),
+      );
+      const changeEmail = jest.spyOn(userUseCases, 'changeUserEmailById');
+
+      await expect(
+        userUseCases.acceptAttemptChangeEmail(anotherUser, 'encryptedId'),
+      ).rejects.toThrow(AttemptChangeEmailNotFoundException);
+
+      expect(changeEmail).not.toHaveBeenCalled();
+    });
+
+    it('When the password changed after the request, then it is rejected and no email changes', async () => {
+      const requester = newUser({
+        attributes: { lastPasswordChangedAt: Time.now() },
+      });
+      jest.spyOn(cryptoService, 'decryptText').mockReturnValue('1');
+      jest.spyOn(attemptChangeEmailRepository, 'getOneById').mockResolvedValue(
+        createMock<AttemptChangeEmailModel>({
+          userUuid: requester.uuid,
+          createdAt: Time.dateWithTimeAdded(-1, 'day'),
+          isExpired: false,
+          isVerified: false,
+        }),
+      );
+      const changeEmail = jest.spyOn(userUseCases, 'changeUserEmailById');
+
+      await expect(
+        userUseCases.acceptAttemptChangeEmail(requester, 'encryptedId'),
+      ).rejects.toThrow(AttemptChangeEmailHasExpiredException);
+
+      expect(changeEmail).not.toHaveBeenCalled();
     });
 
     it('When the attempt is expired, Then it should throw AttemptChangeEmailHasExpiredException', async () => {
       jest.spyOn(cryptoService, 'decryptText').mockReturnValue('1');
       jest.spyOn(attemptChangeEmailRepository, 'getOneById').mockResolvedValue(
         createMock<AttemptChangeEmailModel>({
+          userUuid: user.uuid,
           isExpired: true,
         }),
       );
 
       await expect(
-        userUseCases.acceptAttemptChangeEmail('encryptedId'),
+        userUseCases.acceptAttemptChangeEmail(user, 'encryptedId'),
       ).rejects.toThrow(AttemptChangeEmailHasExpiredException);
     });
 
@@ -821,13 +866,14 @@ describe('User use cases', () => {
       jest.spyOn(cryptoService, 'decryptText').mockReturnValue('1');
       jest.spyOn(attemptChangeEmailRepository, 'getOneById').mockResolvedValue(
         createMock<AttemptChangeEmailModel>({
+          userUuid: user.uuid,
           isExpired: false,
           isVerified: true,
         }),
       );
 
       await expect(
-        userUseCases.acceptAttemptChangeEmail('encryptedId'),
+        userUseCases.acceptAttemptChangeEmail(user, 'encryptedId'),
       ).rejects.toThrow(AttemptChangeEmailAlreadyVerifiedException);
     });
 
@@ -835,6 +881,7 @@ describe('User use cases', () => {
       jest.spyOn(cryptoService, 'decryptText').mockReturnValue('1');
       jest.spyOn(attemptChangeEmailRepository, 'getOneById').mockResolvedValue(
         createMock<AttemptChangeEmailModel>({
+          userUuid: user.uuid,
           isExpired: false,
           isVerified: false,
         }),
@@ -845,7 +892,7 @@ describe('User use cases', () => {
         .mockRejectedValue(new Error('Change email failed'));
 
       await expect(
-        userUseCases.acceptAttemptChangeEmail('encryptedId'),
+        userUseCases.acceptAttemptChangeEmail(user, 'encryptedId'),
       ).rejects.toThrow('Change email failed');
     });
   });
@@ -4462,7 +4509,12 @@ describe('User use cases', () => {
   });
 
   describe('createAttemptChangeEmail', () => {
-    it('When creating attempt change email, then it should create attempt and send email', async () => {
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('When an email change is requested, then the link is sent and expires 7 days after the request', async () => {
+      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') });
       const user = newUser();
       const newEmail = 'newemail@example.com';
       const attempt = { id: 123 };
@@ -4483,6 +4535,7 @@ describe('User use cases', () => {
       expect(attemptChangeEmailRepository.create).toHaveBeenCalledWith({
         userUuid: user.uuid,
         newEmail,
+        expiresAt: new Date('2026-01-08T00:00:00Z'),
       });
       expect(cryptoService.encryptText).toHaveBeenCalledWith('123');
       expect(
