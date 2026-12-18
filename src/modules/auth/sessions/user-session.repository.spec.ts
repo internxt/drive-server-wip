@@ -7,6 +7,7 @@ import { SequelizeUserSessionRepository } from './user-session.repository';
 import { UserSessionModel } from './user-session.model';
 import { UserSession } from './user-session.domain';
 import { newUserSession } from '../../../../test/fixtures';
+import { Time } from '../../../lib/time';
 
 describe('SequelizeUserSessionRepository', () => {
   let repository: SequelizeUserSessionRepository;
@@ -25,6 +26,10 @@ describe('SequelizeUserSessionRepository', () => {
     );
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   describe('create', () => {
     it('When a session is created for a user, then the new session is returned', async () => {
       const session = newUserSession();
@@ -39,6 +44,31 @@ describe('SequelizeUserSessionRepository', () => {
       expect(userSessionModel.create).toHaveBeenCalledWith({
         userUuid: session.userUuid,
       });
+    });
+  });
+
+  describe('updateLastRefreshedAt', () => {
+    it('When the session exists, then its last refresh is set to now', async () => {
+      const now = Time.now();
+      jest.useFakeTimers({ now });
+      const sessionId = v4();
+      jest.spyOn(userSessionModel, 'update').mockResolvedValueOnce([1]);
+
+      const result = await repository.updateLastRefreshedAt(sessionId);
+
+      expect(result).toBe(true);
+      expect(userSessionModel.update).toHaveBeenCalledWith(
+        { lastRefreshedAt: now },
+        { where: { id: sessionId } },
+      );
+    });
+
+    it('When the session does not exist, then nothing is updated', async () => {
+      jest.spyOn(userSessionModel, 'update').mockResolvedValueOnce([0]);
+
+      const result = await repository.updateLastRefreshedAt(v4());
+
+      expect(result).toBe(false);
     });
   });
 

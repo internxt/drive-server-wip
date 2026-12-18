@@ -3,6 +3,7 @@ import { InjectModel } from '@nestjs/sequelize';
 import { QueryTypes } from 'sequelize';
 import { UserSessionModel } from './user-session.model';
 import { UserSession, type UserSessionAttributes } from './user-session.domain';
+import { Time } from '../../../lib/time';
 
 @Injectable()
 export class SequelizeUserSessionRepository {
@@ -17,6 +18,17 @@ export class SequelizeUserSessionRepository {
     const session = await this.userSessionModel.create({ userUuid });
 
     return this.toDomain(session);
+  }
+
+  async updateLastRefreshedAt(
+    id: UserSessionAttributes['id'],
+  ): Promise<boolean> {
+    const [updatedSessions] = await this.userSessionModel.update(
+      { lastRefreshedAt: Time.now() },
+      { where: { id } },
+    );
+
+    return updatedSessions > 0;
   }
 
   async deleteAllExceptLastRefreshed(

@@ -88,6 +88,23 @@ describe('Jwt strategy', () => {
     expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
   });
 
+  it('When the token belongs to a session, then the session is part of the auth info', async () => {
+    const user = newUser();
+    const sessionId = v4();
+    user.lastPasswordChangedAt = null;
+    jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
+
+    const result = await strategy.validate({
+      jti: v4(),
+      sub: user.uuid,
+      payload: { uuid: user.uuid },
+      sid: sessionId,
+      iat: getTokenDefaultIat(),
+    });
+
+    expect(result).toEqual([user, expect.objectContaining({ sessionId })]);
+  });
+
   it('When token has iat but user has not lastPasswordChangedAt, then return user', async () => {
     const tokenIat = getTokenDefaultIat();
     const user = newUser();

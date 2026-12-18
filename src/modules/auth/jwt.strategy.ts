@@ -19,6 +19,7 @@ import { JwtType } from './constants';
 export interface JwtAuthInfo {
   platform?: string;
   tier?: Tier;
+  sessionId?: string;
 }
 
 const strategyId = 'jwt.standard';
@@ -82,7 +83,7 @@ export class JwtStrategy extends PassportStrategy(Strategy, strategyId) {
         tier = await this.featureLimitService.getTier(user.tierId);
       }
 
-      const authInfo = { platform, tier };
+      const authInfo = { platform, tier, sessionId: payload.sid };
 
       if (user.isGuestOnSharedWorkspace()) {
         //  Legacy shared workspaces. It is not the current workspaces implementation.
