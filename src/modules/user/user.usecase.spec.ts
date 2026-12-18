@@ -1,3 +1,9 @@
+import { AuditLogService } from '../../common/audit-logs/audit-log.service';
+import {
+  AuditAction,
+  AuditEntityType,
+  AuditPerformerType,
+} from '../../common/audit-logs/audit-logs.attributes';
 import { Test, type TestingModule } from '@nestjs/testing';
 import { createMock, type DeepMocked } from '@golevelup/ts-jest';
 import { type AttemptChangeEmailModel } from './attempt-change-email.model';
@@ -136,6 +142,7 @@ describe('User use cases', () => {
   let mailLimitRepository: SequelizeMailLimitRepository;
   let workspaceRepository: SequelizeWorkspaceRepository;
   let mailerService: MailerService;
+  let auditLogService: AuditLogService;
   let avatarService: AvatarService;
   let keyServerUseCases: KeyServerUseCases;
   let appSumoUseCases: AppSumoUseCase;
@@ -227,6 +234,7 @@ describe('User use cases', () => {
       SequelizeWorkspaceRepository,
     );
     mailerService = moduleRef.get<MailerService>(MailerService);
+    auditLogService = moduleRef.get<AuditLogService>(AuditLogService);
     avatarService = moduleRef.get<AvatarService>(AvatarService);
     keyServerUseCases = moduleRef.get<KeyServerUseCases>(KeyServerUseCases);
 
@@ -3543,6 +3551,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(
@@ -3572,6 +3581,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(userUseCases.resetUser).toHaveBeenCalledWith(mockUser, {
@@ -3692,6 +3702,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
       expect(
         keyServerUseCases.updateByUserAndEncryptVersion,
@@ -3740,6 +3751,68 @@ describe('User use cases', () => {
     });
   });
 
+  describe('Two-factor removal on account recovery', () => {
+    const credentials = {
+      mnemonic: 'encrypted_mnemonic',
+      password: 'encrypted_password',
+      salt: 'encrypted_salt',
+    };
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      jest.spyOn(cryptoService, 'decryptText').mockImplementation((t) => t);
+      jest.spyOn(userRepository, 'updateByUuid').mockResolvedValue(undefined);
+      jest.spyOn(userUseCases, 'resetUser').mockResolvedValue(undefined);
+      jest
+        .spyOn(keyServerRepository, 'deleteByUserId')
+        .mockResolvedValue(undefined);
+    });
+
+    it('When an account with 2FA is recovered, then it should audit the 2FA removal before clearing it', async () => {
+      const user = newUser({ attributes: { secret_2FA: 'SECRET' } });
+      jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(user);
+      const auditSpy = jest
+        .spyOn(auditLogService, 'log')
+        .mockResolvedValue(undefined);
+
+      await userUseCases.updateCredentials(user.uuid, credentials, true);
+
+      expect(auditSpy).toHaveBeenCalledWith({
+        entityType: AuditEntityType.User,
+        entityId: user.uuid,
+        action: AuditAction.TfaDisabled,
+        performerType: AuditPerformerType.User,
+        performerId: user.uuid,
+        metadata: { reason: 'account-recovery' },
+      });
+      expect(auditSpy.mock.invocationCallOrder[0]).toBeLessThan(
+        jest.mocked(userRepository.updateByUuid).mock.invocationCallOrder[0],
+      );
+    });
+
+    it('When an account without 2FA is recovered, then it should not audit a 2FA removal', async () => {
+      const user = newUser({ attributes: { secret_2FA: null } });
+      jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(user);
+      const auditSpy = jest.spyOn(auditLogService, 'log');
+
+      await userUseCases.updateCredentials(user.uuid, credentials, true);
+
+      expect(auditSpy).not.toHaveBeenCalled();
+    });
+
+    it('When an account with 2FA is recovered through the deprecated flow, then it should clear the secret', async () => {
+      const user = newUser({ attributes: { secret_2FA: 'SECRET' } });
+      jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(user);
+
+      await userUseCases.updateCredentialsOld(user.uuid, credentials);
+
+      expect(userRepository.updateByUuid).toHaveBeenCalledWith(
+        user.uuid,
+        expect.objectContaining({ secret_2FA: null }),
+      );
+    });
+  });
+
   describe('updateCredentialsOld', () => {
     const mockUser = newUser();
     const mockCredentials = {
@@ -3775,6 +3848,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(keyServerRepository.deleteByUserId).toHaveBeenCalledWith(
@@ -3795,6 +3869,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(userUseCases.resetUser).toHaveBeenCalledWith(mockUser, {
@@ -3827,6 +3902,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(keyServerRepository.deleteByUserId).toHaveBeenCalledWith(
@@ -4065,7 +4141,24 @@ describe('User use cases', () => {
         password: decryptedPasswordHash,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
+    });
+
+    it('When the user had 2FA enabled, then it should remove it', async () => {
+      const userWithTfa = newUser({ attributes: { secret_2FA: 'SECRET' } });
+      jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(userWithTfa);
+      jest.spyOn(userRepository, 'updateByUuid').mockResolvedValue(undefined);
+      jest
+        .spyOn(workspaceRepository, 'findWorkspaceUsersOfOwnedWorkspaces')
+        .mockResolvedValue([]);
+
+      await userUseCases.recoverAccountLegacy(userWithTfa.uuid, newCredentials);
+
+      expect(userRepository.updateByUuid).toHaveBeenCalledWith(
+        userWithTfa.uuid,
+        expect.objectContaining({ secret_2FA: null }),
+      );
     });
 
     it('When credentials contain keys, then it should update each key by version', async () => {
@@ -4644,6 +4737,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(
@@ -4673,6 +4767,7 @@ describe('User use cases', () => {
         password: decryptedPassword,
         hKey: decryptedSalt,
         lastPasswordChangedAt: expect.any(Date),
+        secret_2FA: null,
       });
 
       expect(userUseCases.resetUser).toHaveBeenCalledWith(mockUser, {

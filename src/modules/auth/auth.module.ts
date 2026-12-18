@@ -19,6 +19,8 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
 import { FeatureLimitModule } from '../feature-limit/feature-limit.module';
 import { AuditLogsModule } from '../../common/audit-logs/audit-logs.module';
 import { MailServiceModule } from '../../externals/mail/mail.module';
+import { MailerModule } from '../../externals/mailer/mailer.module';
+import { RedisService } from '../../externals/redis/redis.service';
 
 @Module({
   imports: [
@@ -43,6 +45,7 @@ import { MailServiceModule } from '../../externals/mail/mail.module';
     FeatureLimitModule,
     AuditLogsModule,
     MailServiceModule,
+    MailerModule,
   ],
   providers: [
     CaptchaService,
@@ -52,6 +55,7 @@ import { MailServiceModule } from '../../externals/mail/mail.module';
     CryptoService,
     SequelizeWorkspaceRepository,
     TwoFactorAuthService,
+    RedisService,
     AuthUsecases,
   ],
   controllers: [AuthController],
