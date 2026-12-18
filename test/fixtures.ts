@@ -1,4 +1,9 @@
-import { v4 } from 'uuid';
+import { v4, v7 } from 'uuid';
+import { Time } from '../src/lib/time';
+import {
+  UserSession,
+  type UserSessionAttributes,
+} from '../src/modules/auth/sessions/user-session.domain';
 import {
   ClientVersionPolicy,
   type ClientVersionPolicyAttributes,
@@ -283,6 +288,18 @@ export const newAccountSetup = (
     tierId: null,
     setupEmailSentAt: null,
     setupEmailResendCount: 0,
+    ...attributes,
+  });
+
+export const newUserSession = (
+  attributes?: Partial<UserSessionAttributes>,
+): UserSession =>
+  UserSession.build({
+    id: v7(),
+    userUuid: v4(),
+    lastRefreshedAt: Time.now(),
+    createdAt: Time.now(),
+    updatedAt: Time.now(),
     ...attributes,
   });
 
