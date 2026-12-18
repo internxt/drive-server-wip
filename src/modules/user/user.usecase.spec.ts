@@ -834,7 +834,7 @@ describe('User use cases', () => {
       jest.spyOn(attemptChangeEmailRepository, 'getOneById').mockResolvedValue(
         createMock<AttemptChangeEmailModel>({
           userUuid: requester.uuid,
-          createdAt: Time.dateWithTimeAdded(-1, 'day'),
+          createdAt: Time.daysAgo(1),
           isExpired: false,
           isVerified: false,
         }),
@@ -4514,7 +4514,7 @@ describe('User use cases', () => {
     });
 
     it('When an email change is requested, then the link is sent and expires 7 days after the request', async () => {
-      jest.useFakeTimers({ now: new Date('2026-01-01T00:00:00Z') });
+      jest.useFakeTimers({ now: Time.now('2026-01-01T00:00:00Z') });
       const user = newUser();
       const newEmail = 'newemail@example.com';
       const attempt = { id: 123 };
@@ -4535,7 +4535,7 @@ describe('User use cases', () => {
       expect(attemptChangeEmailRepository.create).toHaveBeenCalledWith({
         userUuid: user.uuid,
         newEmail,
-        expiresAt: new Date('2026-01-08T00:00:00Z'),
+        expiresAt: Time.now('2026-01-08T00:00:00Z'),
       });
       expect(cryptoService.encryptText).toHaveBeenCalledWith('123');
       expect(
