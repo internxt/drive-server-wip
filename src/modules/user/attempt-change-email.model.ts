@@ -34,7 +34,6 @@ export class AttemptChangeEmailModel
   @Column(DataType.STRING)
   newEmail: AttemptChangeEmailAttributes['newEmail'];
 
-  @Default(Time.dateWithTimeAdded(7, 'day'))
   @Column(DataType.DATE)
   expiresAt: Date;
 
