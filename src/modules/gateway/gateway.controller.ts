@@ -480,6 +480,7 @@ export class GatewayController {
       userUuid,
       dto.feature,
       dto.value,
+      dto.referenceTierId,
     );
     return { success: true };
   }

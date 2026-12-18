@@ -48,10 +48,16 @@ export function gatewayClient(
       authorized(server.post(`/gateway/users/${uuid}/setup-email`)).send({
         planName: 'Premium 2TB',
       }),
-    overrideLimit: (uuid: string, feature: string, value: string) =>
+    overrideLimit: (
+      uuid: string,
+      feature: string,
+      value: string,
+      referenceTierId?: string,
+    ) =>
       authorized(server.put(`/gateway/users/${uuid}/limits/overrides`)).send({
         feature,
         value,
+        referenceTierId,
       }),
     getLimitOverrides: (uuid: string) =>
       authorized(server.get(`/gateway/users/${uuid}/limits/overrides`)),

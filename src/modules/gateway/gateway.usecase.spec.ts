@@ -1203,5 +1203,130 @@ describe('GatewayUseCases', () => {
         cliLimit,
       );
     });
+
+    describe('When the feature is file versioning', () => {
+      const referenceTierId = v4();
+      const referenceTierLimits = [
+        newFeatureLimit({
+          label: LimitLabels.FileVersionEnabled,
+          type: LimitTypes.Boolean,
+          value: 'true',
+        }),
+        newFeatureLimit({
+          label: LimitLabels.FileVersionMaxSize,
+          type: LimitTypes.Counter,
+          value: '10485760',
+        }),
+        newFeatureLimit({
+          label: LimitLabels.FileVersionRetentionDays,
+          type: LimitTypes.Counter,
+          value: '15',
+        }),
+        newFeatureLimit({
+          label: LimitLabels.FileVersionMaxNumber,
+          type: LimitTypes.Counter,
+          value: '10',
+        }),
+      ];
+
+      beforeEach(() => {
+        jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(user);
+        jest
+          .spyOn(limitsRepository, 'upsertOverriddenLimit')
+          .mockResolvedValue();
+      });
+
+      it('When it is enabled, then the user gets every file versioning limit of the reference tier', async () => {
+        jest
+          .spyOn(limitsRepository, 'findLimitsByLabelsAndTier')
+          .mockResolvedValue(referenceTierLimits);
+
+        await service.overrideLimitForUser(
+          user.uuid,
+          'fileVersioning',
+          'true',
+          referenceTierId,
+        );
+
+        expect(limitsRepository.findLimitsByLabelsAndTier).toHaveBeenCalledWith(
+          referenceTierId,
+          [
+            LimitLabels.FileVersionEnabled,
+            LimitLabels.FileVersionMaxSize,
+            LimitLabels.FileVersionRetentionDays,
+            LimitLabels.FileVersionMaxNumber,
+          ],
+        );
+        expect(limitsRepository.upsertOverriddenLimit).toHaveBeenCalledTimes(
+          referenceTierLimits.length,
+        );
+        for (const limit of referenceTierLimits) {
+          expect(limitsRepository.upsertOverriddenLimit).toHaveBeenCalledWith(
+            user.uuid,
+            limit,
+          );
+        }
+        expect(
+          limitsRepository.findLimitByLabelAndValue,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('When it is enabled without a reference tier, then it should throw', async () => {
+        await expect(
+          service.overrideLimitForUser(user.uuid, 'fileVersioning', 'true'),
+        ).rejects.toThrow(BadRequestException);
+        expect(limitsRepository.upsertOverriddenLimit).not.toHaveBeenCalled();
+      });
+
+      it('When the reference tier does not have file versioning, then it should throw', async () => {
+        jest
+          .spyOn(limitsRepository, 'findLimitsByLabelsAndTier')
+          .mockResolvedValue([
+            newFeatureLimit({
+              label: LimitLabels.FileVersionEnabled,
+              type: LimitTypes.Boolean,
+              value: 'false',
+            }),
+            ...referenceTierLimits.slice(1),
+          ]);
+
+        await expect(
+          service.overrideLimitForUser(
+            user.uuid,
+            'fileVersioning',
+            'true',
+            referenceTierId,
+          ),
+        ).rejects.toThrow(BadRequestException);
+        expect(limitsRepository.upsertOverriddenLimit).not.toHaveBeenCalled();
+      });
+
+      it('When it is disabled, then only file versioning access is turned off', async () => {
+        const disabledLimit = newFeatureLimit({
+          label: LimitLabels.FileVersionEnabled,
+          type: LimitTypes.Boolean,
+          value: 'false',
+        });
+        jest
+          .spyOn(limitsRepository, 'findLimitByLabelAndValue')
+          .mockResolvedValue(disabledLimit);
+
+        await service.overrideLimitForUser(
+          user.uuid,
+          'fileVersioning',
+          'false',
+        );
+
+        expect(limitsRepository.findLimitByLabelAndValue).toHaveBeenCalledWith(
+          LimitLabels.FileVersionEnabled,
+          'false',
+        );
+        expect(limitsRepository.upsertOverriddenLimit).toHaveBeenCalledTimes(1);
+        expect(limitsRepository.upsertOverriddenLimit).toHaveBeenCalledWith(
+          user.uuid,
+          disabledLimit,
+        );
+      });
+    });
   });
 });
