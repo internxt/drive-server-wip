@@ -2305,7 +2305,10 @@ export class UserUseCases {
     tokenExpirationTime?: string | number,
     sessionId?: string,
   ) {
-    if (sessionId && !(await this.userSessionService.isActive(sessionId))) {
+    if (
+      sessionId &&
+      !(await this.userSessionService.refreshSession(sessionId))
+    ) {
       throw new UnauthorizedException();
     }
 

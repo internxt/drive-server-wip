@@ -80,6 +80,8 @@ describe('Jwt strategy', () => {
     jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
 
     const result = await strategy.validate({
+      jti: v4(),
+      sub: user.uuid,
       payload: { uuid: user.uuid },
       sid: sessionId,
       iat: getTokenDefaultIat(),

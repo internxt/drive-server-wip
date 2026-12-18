@@ -5848,7 +5848,7 @@ describe('User use cases', () => {
         const testUser = newUser();
         const sessionId = v4();
         jest
-          .spyOn(userUseCases['userSessionService'], 'isActive')
+          .spyOn(userUseCases['userSessionService'], 'refreshSession')
           .mockResolvedValueOnce(false);
         jest.spyOn(userUseCases, 'getAuthTokens');
 
@@ -5866,7 +5866,7 @@ describe('User use cases', () => {
         const testUser = newUser();
         const sessionId = v4();
         jest
-          .spyOn(userUseCases['userSessionService'], 'isActive')
+          .spyOn(userUseCases['userSessionService'], 'refreshSession')
           .mockResolvedValueOnce(true);
         jest
           .spyOn(userUseCases, 'getAuthTokens')

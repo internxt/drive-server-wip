@@ -1,6 +1,7 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { createMock } from '@golevelup/ts-jest';
 import { getModelToken } from '@nestjs/sequelize';
+import { QueryTypes } from 'sequelize';
 import { v4 } from 'uuid';
 import { SequelizeUserSessionRepository } from './user-session.repository';
 import { UserSessionModel } from './user-session.model';
@@ -46,82 +47,48 @@ describe('SequelizeUserSessionRepository', () => {
     });
   });
 
-  describe('findActiveById', () => {
-    it('When the session is active, then it is returned', async () => {
-      const session = newUserSession();
-      jest.spyOn(userSessionModel, 'findOne').mockResolvedValueOnce({
-        toJSON: () => ({ ...session }),
-      } as UserSessionModel);
+  describe('updateLastRefreshedAt', () => {
+    it('When the session exists, then its last refresh is set to now', async () => {
+      const now = Time.now();
+      jest.useFakeTimers({ now });
+      const sessionId = v4();
+      jest.spyOn(userSessionModel, 'update').mockResolvedValueOnce([1]);
 
-      const result = await repository.findActiveById(session.id);
+      const result = await repository.updateLastRefreshedAt(sessionId);
 
-      expect(result).toBeInstanceOf(UserSession);
-      expect(result).toMatchObject({ ...session });
-      expect(userSessionModel.findOne).toHaveBeenCalledWith({
-        where: { id: session.id, revokedAt: null },
-      });
+      expect(result).toBe(true);
+      expect(userSessionModel.update).toHaveBeenCalledWith(
+        { lastRefreshedAt: now },
+        { where: { id: sessionId } },
+      );
     });
 
-    it('When the session does not exist or is revoked, then nothing is returned', async () => {
-      jest.spyOn(userSessionModel, 'findOne').mockResolvedValueOnce(null);
+    it('When the session does not exist, then nothing is updated', async () => {
+      jest.spyOn(userSessionModel, 'update').mockResolvedValueOnce([0]);
 
-      const result = await repository.findActiveById(v4());
+      const result = await repository.updateLastRefreshedAt(v4());
 
-      expect(result).toBeNull();
+      expect(result).toBe(false);
     });
   });
 
-  describe('revokeOldestActiveSessionsOverLimit', () => {
-    it('When the user has more active sessions than the ones to keep, then the oldest ones are revoked and their ids returned', async () => {
-      const now = Time.now();
-      jest.useFakeTimers({ now });
+  describe('deleteAllExceptLastRefreshed', () => {
+    it('When the sessions of a user are trimmed, then only that user and the given limit are used', async () => {
       const userUuid = v4();
-      const oldestSessions = [
-        newUserSession({ userUuid }),
-        newUserSession({ userUuid }),
-      ];
-      const oldestSessionIds = oldestSessions.map(({ id }) => id);
-      jest
-        .spyOn(userSessionModel, 'findAll')
-        .mockResolvedValueOnce(oldestSessions as unknown as UserSessionModel[]);
-      jest
-        .spyOn(userSessionModel, 'update')
-        .mockResolvedValueOnce([
-          oldestSessions.length,
-          oldestSessions as unknown as UserSessionModel[],
-        ] as any);
-
-      const result = await repository.revokeOldestActiveSessionsOverLimit(
-        userUuid,
-        50,
-      );
-
-      expect(result).toEqual(oldestSessionIds);
-      expect(userSessionModel.findAll).toHaveBeenCalledWith({
-        attributes: ['id'],
-        where: { userUuid, revokedAt: null },
-        order: [['createdAt', 'DESC']],
-        offset: 50,
+      const query = jest.fn();
+      Object.defineProperty(userSessionModel, 'sequelize', {
+        value: { query },
       });
-      expect(userSessionModel.update).toHaveBeenCalledWith(
-        { revokedAt: now },
+
+      await repository.deleteAllExceptLastRefreshed(userUuid, 50);
+
+      expect(query).toHaveBeenCalledWith(
+        expect.stringContaining('ORDER BY last_refreshed_at DESC'),
         {
-          where: { id: oldestSessionIds, revokedAt: null },
-          returning: ['id'],
+          replacements: { userUuid, sessionsToKeep: 50 },
+          type: QueryTypes.DELETE,
         },
       );
-    });
-
-    it('When the user does not have more active sessions than the ones to keep, then nothing is revoked', async () => {
-      jest.spyOn(userSessionModel, 'findAll').mockResolvedValueOnce([]);
-
-      const result = await repository.revokeOldestActiveSessionsOverLimit(
-        v4(),
-        50,
-      );
-
-      expect(result).toEqual([]);
-      expect(userSessionModel.update).not.toHaveBeenCalled();
     });
   });
 });

@@ -297,7 +297,7 @@ export const newUserSession = (
   UserSession.build({
     id: v7(),
     userUuid: v4(),
-    revokedAt: null,
+    lastRefreshedAt: Time.now(),
     createdAt: Time.now(),
     updatedAt: Time.now(),
     ...attributes,

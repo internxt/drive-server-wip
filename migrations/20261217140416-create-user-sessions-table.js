@@ -1,7 +1,7 @@
 'use strict';
 
 const tableName = 'user_sessions';
-const activeSessionsIndexName = 'user_sessions_user_uuid_active_index';
+const userUuidIndexName = 'user_sessions_user_uuid_index';
 
 /** @type {import('sequelize-cli').Migration} */
 module.exports = {
@@ -18,10 +18,10 @@ module.exports = {
         references: { model: 'users', key: 'uuid' },
         onDelete: 'CASCADE',
       },
-      revoked_at: {
-        comment: 'Tokens of a revoked session are rejected',
+      last_refreshed_at: {
         type: Sequelize.DATE,
-        allowNull: true,
+        allowNull: false,
+        defaultValue: Sequelize.literal('NOW()'),
       },
       created_at: {
         type: Sequelize.DATE,
@@ -35,11 +35,9 @@ module.exports = {
       },
     });
 
-    await queryInterface.sequelize.query(`
-      CREATE INDEX ${activeSessionsIndexName}
-      ON ${tableName} (user_uuid)
-      WHERE revoked_at IS NULL
-    `);
+    await queryInterface.addIndex(tableName, ['user_uuid'], {
+      name: userUuidIndexName,
+    });
   },
 
   async down(queryInterface) {

@@ -12,6 +12,7 @@ import {
 import { v7 } from 'uuid';
 import { type UserSessionAttributes } from './user-session.domain';
 import { UserModel } from '../../user/user.model';
+import { Time } from '../../../lib/time';
 
 @Table({
   underscored: true,
@@ -32,9 +33,10 @@ export class UserSessionModel extends Model implements UserSessionAttributes {
   @BelongsTo(() => UserModel, { foreignKey: 'userUuid', targetKey: 'uuid' })
   user: UserModel;
 
-  @AllowNull(true)
+  @AllowNull(false)
+  @Default(() => Time.now())
   @Column(DataType.DATE)
-  revokedAt: Date | null;
+  lastRefreshedAt: Date;
 
   @Column
   createdAt: Date;
