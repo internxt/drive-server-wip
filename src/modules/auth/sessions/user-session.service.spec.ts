@@ -1,7 +1,7 @@
 import { Test, type TestingModule } from '@nestjs/testing';
 import { createMock } from '@golevelup/ts-jest';
 import {
-  MAX_ACTIVE_SESSIONS_PER_USER,
+  MAX_SESSIONS_PER_USER,
   UserSessionService,
 } from './user-session.service';
 import { SequelizeUserSessionRepository } from './user-session.repository';
@@ -37,7 +37,7 @@ describe('UserSessionService', () => {
       );
     });
 
-    it('When a session is created, then only the newest active sessions of the user up to the limit are kept', async () => {
+    it('When a session is created, then only the last refreshed sessions up to the limit are kept', async () => {
       const session = newUserSession();
       jest
         .spyOn(userSessionRepository, 'create')
@@ -46,8 +46,8 @@ describe('UserSessionService', () => {
       await userSessionService.createSession(session.userUuid);
 
       expect(
-        userSessionRepository.revokeOldestActiveSessionsOverLimit,
-      ).toHaveBeenCalledWith(session.userUuid, MAX_ACTIVE_SESSIONS_PER_USER);
+        userSessionRepository.deleteAllExceptLastRefreshed,
+      ).toHaveBeenCalledWith(session.userUuid, MAX_SESSIONS_PER_USER);
     });
   });
 });

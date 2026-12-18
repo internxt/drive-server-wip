@@ -1,7 +1,7 @@
 export interface UserSessionAttributes {
   id: string;
   userUuid: string;
-  revokedAt: Date | null;
+  lastRefreshedAt: Date;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -9,20 +9,20 @@ export interface UserSessionAttributes {
 export class UserSession implements UserSessionAttributes {
   id: string;
   userUuid: string;
-  revokedAt: Date | null;
+  lastRefreshedAt: Date;
   createdAt: Date;
   updatedAt: Date;
 
   private constructor({
     id,
     userUuid,
-    revokedAt,
+    lastRefreshedAt,
     createdAt,
     updatedAt,
   }: UserSessionAttributes) {
     this.id = id;
     this.userUuid = userUuid;
-    this.revokedAt = revokedAt ?? null;
+    this.lastRefreshedAt = lastRefreshedAt;
     this.createdAt = createdAt;
     this.updatedAt = updatedAt;
   }

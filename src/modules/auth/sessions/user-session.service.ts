@@ -5,7 +5,7 @@ import {
   type UserSessionAttributes,
 } from './user-session.domain';
 
-export const MAX_ACTIVE_SESSIONS_PER_USER = 50;
+export const MAX_SESSIONS_PER_USER = 50;
 
 @Injectable()
 export class UserSessionService {
@@ -18,9 +18,9 @@ export class UserSessionService {
   ): Promise<UserSession> {
     const session = await this.userSessionRepository.create(userUuid);
 
-    await this.userSessionRepository.revokeOldestActiveSessionsOverLimit(
+    await this.userSessionRepository.deleteAllExceptLastRefreshed(
       userUuid,
-      MAX_ACTIVE_SESSIONS_PER_USER,
+      MAX_SESSIONS_PER_USER,
     );
 
     return session;

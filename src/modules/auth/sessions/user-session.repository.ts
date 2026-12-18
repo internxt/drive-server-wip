@@ -1,8 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
+import { QueryTypes } from 'sequelize';
 import { UserSessionModel } from './user-session.model';
 import { UserSession, type UserSessionAttributes } from './user-session.domain';
-import { Time } from '../../../lib/time';
 
 @Injectable()
 export class SequelizeUserSessionRepository {
@@ -19,33 +19,24 @@ export class SequelizeUserSessionRepository {
     return this.toDomain(session);
   }
 
-  async revokeOldestActiveSessionsOverLimit(
+  async deleteAllExceptLastRefreshed(
     userUuid: UserSessionAttributes['userUuid'],
-    maxActiveSessions: number,
-  ): Promise<UserSessionAttributes['id'][]> {
-    const sessionsBeyondLimit = await this.userSessionModel.findAll({
-      attributes: ['id'],
-      where: { userUuid, revokedAt: null },
-      order: [['createdAt', 'DESC']],
-      offset: maxActiveSessions,
-    });
-
-    if (sessionsBeyondLimit.length === 0) {
-      return [];
-    }
-
-    const [, revokedSessions] = await this.userSessionModel.update(
-      { revokedAt: Time.now() },
+    sessionsToKeep: number,
+  ): Promise<void> {
+    await this.userSessionModel.sequelize.query(
+      `DELETE FROM user_sessions
+       WHERE user_uuid = :userUuid
+       AND id NOT IN (
+         SELECT id FROM user_sessions
+         WHERE user_uuid = :userUuid
+         ORDER BY last_refreshed_at DESC
+         LIMIT :sessionsToKeep
+       )`,
       {
-        where: {
-          id: sessionsBeyondLimit.map(({ id }) => id),
-          revokedAt: null,
-        },
-        returning: ['id'],
+        replacements: { userUuid, sessionsToKeep },
+        type: QueryTypes.DELETE,
       },
     );
-
-    return revokedSessions.map(({ id }) => id);
   }
 
   private toDomain(model: UserSessionModel): UserSession {
