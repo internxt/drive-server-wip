@@ -7,19 +7,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Login to DockerHub
-        uses: docker/login-action@v1
+        uses: docker/login-action@dd4fa0671be5250ee6f50aedf4cb05514abda2c7 # v1
         with:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v1
+        uses: docker/setup-buildx-action@f211e3e9ded2d9377c8cadc4489a4e38014bc4c9 # v1
 
       - name: Build and push to drive-server-wip
-        uses: docker/build-push-action@v2
+        uses: docker/build-push-action@ac9327eae2b366085ac7f6a2d02df8aa8ead720a # v2
         with:
           context: ./
           file: ./Dockerfile
@@ -32,28 +32,28 @@ jobs:
     environment:
       name: production
     steps:
-      - uses: actions/checkout@master
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       # B2C Deployment
       - name: Deploy update on B2C cluster
-        uses: steebchen/kubectl@v2.0.0
+        uses: steebchen/kubectl@bd911c0b014904226d4cbd571ec0f7b679c5bb7c # v2.0.0
         with:
           config: ${{ secrets.KUBE_CONFIG_DATA }}
           command: set image --record deployment/drive-server-wip drive-server-wip=${{ secrets.DOCKERHUB_USERNAME }}/drive-server-wip:${{ github.sha }} -n drive
       - name: Verify update on B2C cluster
-        uses: steebchen/kubectl@v2.0.0
+        uses: steebchen/kubectl@bd911c0b014904226d4cbd571ec0f7b679c5bb7c # v2.0.0
         with:
           config: ${{ secrets.KUBE_CONFIG_DATA }}
           command: rollout status deployment/drive-server-wip -n drive
 
       # CronJob Deployment
       - name: Deploy CronJob
-        uses: steebchen/kubectl@v2.0.0
+        uses: steebchen/kubectl@bd911c0b014904226d4cbd571ec0f7b679c5bb7c # v2.0.0
         with:
           config: ${{ secrets.KUBE_CONFIG_DATA }}
           command: set image --record deployment/drive-server-wip-cron drive-server-wip-cron=${{ secrets.DOCKERHUB_USERNAME }}/drive-server-wip:${{ github.sha }} -n drive
       - name: Verify update on CronJob cluster
-        uses: steebchen/kubectl@v2.0.0
+        uses: steebchen/kubectl@bd911c0b014904226d4cbd571ec0f7b679c5bb7c # v2.0.0
         with:
           config: ${{ secrets.KUBE_CONFIG_DATA }}
           command: rollout status deployment/drive-server-wip-cron -n drive
@@ -63,7 +63,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: New Relic Application Deployment Marker
-        uses: newrelic/deployment-marker-action@v2.3.0
+        uses: newrelic/deployment-marker-action@8c1d1c009e7ee18ed2bda1e068d59867fdaa91c4 # v2.3.0
         with:
           apiKey: ${{ secrets.NEW_RELIC_API_KEY }}
           guid: ${{ secrets.NEW_RELIC_DEPLOYMENT_ENTITY_GUID }}
