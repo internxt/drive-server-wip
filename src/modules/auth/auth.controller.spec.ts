@@ -446,20 +446,29 @@ describe('AuthController', () => {
   });
 
   describe('PUT /tfa', () => {
-    it('When valid 2FA update details are provided, then it should return', async () => {
+    it('When 2FA is enabled, then the secret is saved and new tokens are returned', async () => {
       const user = newUser();
       const updateTfaDto = new UpdateTfaDto();
       updateTfaDto.key = 'key';
       updateTfaDto.code = 'code';
-
       jest
         .spyOn(twoFactorAuthService, 'validateTwoFactorAuthCode')
         .mockReturnValueOnce(true);
-      jest.spyOn(userUseCases, 'updateByUuid').mockResolvedValueOnce();
+      jest
+        .spyOn(userUseCases, 'updateTwoFactorSecret')
+        .mockResolvedValueOnce({ token: 'token', newToken: 'newToken' });
 
       const result = await authController.putTfa(user, updateTfaDto);
 
-      expect(result).toEqual({ message: 'ok' });
+      expect(userUseCases.updateTwoFactorSecret).toHaveBeenCalledWith(
+        user,
+        'key',
+      );
+      expect(result).toEqual({
+        message: 'ok',
+        token: 'token',
+        newToken: 'newToken',
+      });
     });
 
     it('When a user already has 2FA enabled, then it should throw', async () => {
@@ -488,13 +497,23 @@ describe('AuthController', () => {
       const decryptPasswordSpy = jest
         .spyOn(cryptoService, 'decryptText')
         .mockReturnValueOnce(user.password);
-      jest.spyOn(userUseCases, 'updateByUuid').mockResolvedValueOnce();
+      jest
+        .spyOn(userUseCases, 'updateTwoFactorSecret')
+        .mockResolvedValueOnce({ token: 'token', newToken: 'newToken' });
 
       const result = await authController.deleteTfa(user, deleteTfaDto);
 
       expect(validateTfaSpy).toHaveBeenCalledWith(user.secret_2FA, 'code');
       expect(decryptPasswordSpy).toHaveBeenCalled();
-      expect(result).toEqual({ message: 'ok' });
+      expect(userUseCases.updateTwoFactorSecret).toHaveBeenCalledWith(
+        user,
+        null,
+      );
+      expect(result).toEqual({
+        message: 'ok',
+        token: 'token',
+        newToken: 'newToken',
+      });
     });
 
     it('When a user requests to delete 2FA with only password, then it should validate password only', async () => {
@@ -511,12 +530,14 @@ describe('AuthController', () => {
       jest
         .spyOn(cryptoService, 'decryptText')
         .mockReturnValueOnce(user.password);
-      jest.spyOn(userUseCases, 'updateByUuid').mockResolvedValueOnce();
+      jest
+        .spyOn(userUseCases, 'updateTwoFactorSecret')
+        .mockResolvedValueOnce({ token: 'token', newToken: 'newToken' });
 
       const result = await authController.deleteTfa(user, deleteTfaDto);
 
       expect(validateTfaSpy).not.toHaveBeenCalled();
-      expect(result).toEqual({ message: 'ok' });
+      expect(result).toMatchObject({ message: 'ok' });
     });
 
     it('When a user requests to delete 2FA with only TFA code, then it should validate code only', async () => {
@@ -530,12 +551,14 @@ describe('AuthController', () => {
         .spyOn(twoFactorAuthService, 'validateTwoFactorAuthCode')
         .mockReturnValueOnce(true);
       const decryptPasswordSpy = jest.spyOn(cryptoService, 'decryptText');
-      jest.spyOn(userUseCases, 'updateByUuid').mockResolvedValueOnce();
+      jest
+        .spyOn(userUseCases, 'updateTwoFactorSecret')
+        .mockResolvedValueOnce({ token: 'token', newToken: 'newToken' });
 
       const result = await authController.deleteTfa(user, deleteTfaDto);
 
       expect(decryptPasswordSpy).not.toHaveBeenCalled();
-      expect(result).toEqual({ message: 'ok' });
+      expect(result).toMatchObject({ message: 'ok' });
     });
 
     it('When neither password nor code are provided, then it should throw', async () => {
