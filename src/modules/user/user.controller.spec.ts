@@ -2197,6 +2197,18 @@ describe('User Controller', () => {
       expect(result).toEqual(mockCredentials);
     });
 
+    it('When the CLI session is refreshed, then the credentials are renewed for that same session', async () => {
+      const sessionId = v4();
+      featureLimitService.canUserAccessPlatform.mockResolvedValueOnce(true);
+
+      await userController.cliRefresh(user, sessionId);
+
+      expect(userUseCases.getUserCredentials).toHaveBeenCalledWith(user, {
+        tokenExpirationTime: expect.anything(),
+        sessionId,
+      });
+    });
+
     it('When user does not have CLI access, then it fails', async () => {
       featureLimitService.canUserAccessPlatform.mockResolvedValueOnce(false);
 
@@ -2207,6 +2219,25 @@ describe('User Controller', () => {
         response: {
           errorCode: PaymentRequiredErrorCode.FeatureNotInPlan,
         },
+      });
+    });
+  });
+
+  describe('GET /refresh', () => {
+    it('When the session is refreshed, then the credentials are renewed for that same session', async () => {
+      const user = newUser();
+      const sessionId = v4();
+      const mockCredentials = { token: 'token', newToken: 'newToken', user };
+      userUseCases.getUserCredentials.mockResolvedValueOnce(
+        mockCredentials as any,
+      );
+
+      const result = await userController.refreshToken(user, sessionId);
+
+      expect(result).toEqual(mockCredentials);
+      expect(userUseCases.getUserCredentials).toHaveBeenCalledWith(user, {
+        tokenExpirationTime: expect.anything(),
+        sessionId,
       });
     });
   });

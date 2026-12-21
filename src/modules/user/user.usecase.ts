@@ -12,7 +12,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v4, validate } from 'uuid';
+import { v4, v7, validate } from 'uuid';
 import { generateMnemonic } from 'bip39';
 import * as speakeasy from 'speakeasy';
 import crypto from 'crypto';
@@ -143,6 +143,13 @@ type NewUser = Pick<
   tierId?: UserAttributes['tierId'];
   emailVerified?: UserAttributes['emailVerified'];
 };
+
+interface AuthTokensOptions {
+  customIat?: number;
+  tokenExpirationTime?: string | number;
+  platform?: string;
+  sessionId?: string;
+}
 
 @Injectable()
 export class UserUseCases {
@@ -487,11 +494,7 @@ export class UserUseCases {
         ).catch(notifySignUpError);
       }
 
-      const { newToken, token } = await this.getAuthTokens(
-        user,
-        undefined,
-        '3d',
-      );
+      const { newToken, token } = await this.getAuthTokens(user);
 
       return {
         token,
@@ -997,11 +1000,15 @@ export class UserUseCases {
 
   async getAuthTokens(
     user: User,
-    customIat?: number,
-    tokenExpirationTime: string | number = '3d',
-    platform?: string,
+    {
+      customIat,
+      tokenExpirationTime = '3d',
+      platform,
+      sessionId,
+    }: AuthTokensOptions = {},
   ): Promise<{ token: string; newToken: string }> {
     const jti = v4();
+    const sid = sessionId ?? v7();
 
     const availableWorkspaces =
       await this.workspaceRepository.findUserAvailableWorkspaces(user.uuid);
@@ -1020,6 +1027,7 @@ export class UserUseCases {
       {
         type: JwtType.Session,
         jti,
+        sid,
         sub: user.uuid,
         payload: {
           uuid: user.uuid,
@@ -1662,7 +1670,7 @@ export class UserUseCases {
       user.username = emails.newEmail;
     }
 
-    const { newToken, token } = await this.getAuthTokens(user, undefined, '3d');
+    const { newToken, token } = await this.getAuthTokens(user);
 
     return {
       ...emails,
@@ -1769,12 +1777,9 @@ export class UserUseCases {
         throw new UnauthorizedException('Wrong 2-factor auth code');
       }
     }
-    const { token, newToken } = await this.getAuthTokens(
-      userData,
-      undefined,
-      '3d',
-      loginAccessDto.platform,
-    );
+    const { token, newToken } = await this.getAuthTokens(userData, {
+      platform: loginAccessDto.platform,
+    });
     await this.userRepository.loginFailed(userData, false);
 
     this.updateByUuid(userData.uuid, { updatedAt: new Date() });
@@ -2283,10 +2288,13 @@ export class UserUseCases {
     }
   }
 
-  async getUserCredentials(user: User, tokenExpirationTime?: string | number) {
+  async getUserCredentials(
+    user: User,
+    options: Pick<AuthTokensOptions, 'tokenExpirationTime' | 'sessionId'> = {},
+  ) {
     const [{ token: oldToken, newToken }, avatar, rootFolder, keys] =
       await Promise.all([
-        this.getAuthTokens(user, undefined, tokenExpirationTime),
+        this.getAuthTokens(user, options),
         this.getAvatarUrl(user.avatar),
         this.getOrCreateUserRootFolderAndBucket(user),
         this.keyServerUseCases.findUserKeys(user.id),

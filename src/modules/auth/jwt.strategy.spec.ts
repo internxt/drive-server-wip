@@ -85,7 +85,46 @@ describe('Jwt strategy', () => {
       jti: v4(),
       iat: tokenIat,
     });
-    expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ platform: undefined, tier: undefined }),
+    ]);
+  });
+
+  it('When the token belongs to a session, then the session is part of the auth info', async () => {
+    const user = newUser();
+    const sessionId = v4();
+    user.lastPasswordChangedAt = null;
+    jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
+
+    const result = await strategy.validate({
+      jti: v4(),
+      sub: user.uuid,
+      payload: { uuid: user.uuid },
+      sid: sessionId,
+      iat: getTokenDefaultIat(),
+    });
+
+    expect(result).toEqual([user, expect.objectContaining({ sessionId })]);
+  });
+
+  it('When the token was issued before sessions existed, then its token id is used as the session', async () => {
+    const user = newUser();
+    const tokenId = v4();
+    user.lastPasswordChangedAt = null;
+    jest.spyOn(userUseCases, 'getUser').mockResolvedValue(user);
+
+    const result = await strategy.validate({
+      jti: tokenId,
+      sub: user.uuid,
+      payload: { uuid: user.uuid },
+      iat: getTokenDefaultIat(),
+    });
+
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ sessionId: tokenId }),
+    ]);
   });
 
   it('When token has iat but user has not lastPasswordChangedAt, then return user', async () => {
@@ -101,7 +140,10 @@ describe('Jwt strategy', () => {
       jti: v4(),
       iat: tokenIat,
     });
-    expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ platform: undefined, tier: undefined }),
+    ]);
   });
 
   it('When user is guest on shared workspace and token is valid, then return owner', async () => {
@@ -129,7 +171,10 @@ describe('Jwt strategy', () => {
       jti: v4(),
       iat: tokenIat,
     });
-    expect(result).toEqual([owner, { platform: undefined }]);
+    expect(result).toEqual([
+      owner,
+      expect.objectContaining({ platform: undefined }),
+    ]);
 
     expect(getUserSpy).toHaveBeenCalledWith(anyUuid);
     expect(getUserByUsernameSpy).toHaveBeenCalledWith(owner.username);
@@ -171,7 +216,10 @@ describe('Jwt strategy', () => {
     });
 
     expect(cacheManagerService.isJwtBlacklisted).toHaveBeenCalledWith(jti);
-    expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ platform: undefined, tier: undefined }),
+    ]);
   });
 
   it('When the token comes from an invitation email, then it is rejected before looking for the user', async () => {
@@ -212,7 +260,10 @@ describe('Jwt strategy', () => {
     });
 
     expect(featureLimitService.getTier).toHaveBeenCalledWith(tierId);
-    expect(result).toEqual([user, { platform: undefined, tier: mockTier }]);
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ platform: undefined, tier: mockTier }),
+    ]);
   });
 
   it('When user has tierId but tier does not exist, then return user without tier', async () => {
@@ -232,7 +283,10 @@ describe('Jwt strategy', () => {
     });
 
     expect(featureLimitService.getTier).toHaveBeenCalledWith(tierId);
-    expect(result).toEqual([user, { platform: undefined, tier: null }]);
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ platform: undefined, tier: null }),
+    ]);
   });
 
   it('When user does not have tierId, then skip getTier call', async () => {
@@ -251,7 +305,10 @@ describe('Jwt strategy', () => {
     });
 
     expect(getTierSpy).not.toHaveBeenCalled();
-    expect(result).toEqual([user, { platform: undefined, tier: undefined }]);
+    expect(result).toEqual([
+      user,
+      expect.objectContaining({ platform: undefined, tier: undefined }),
+    ]);
   });
 
   it.each(['recover-account', 'unblock-account', 'complete-account-setup'])(
