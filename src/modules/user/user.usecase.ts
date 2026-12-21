@@ -12,7 +12,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v4, validate } from 'uuid';
+import { v4, v7, validate } from 'uuid';
 import { generateMnemonic } from 'bip39';
 import * as speakeasy from 'speakeasy';
 import crypto from 'crypto';
@@ -1000,8 +1000,10 @@ export class UserUseCases {
     customIat?: number,
     tokenExpirationTime: string | number = '3d',
     platform?: string,
+    sessionId?: string,
   ): Promise<{ token: string; newToken: string }> {
     const jti = v4();
+    const sid = sessionId ?? v7();
 
     const availableWorkspaces =
       await this.workspaceRepository.findUserAvailableWorkspaces(user.uuid);
@@ -1020,6 +1022,7 @@ export class UserUseCases {
       {
         type: JwtType.Session,
         jti,
+        sid,
         sub: user.uuid,
         payload: {
           uuid: user.uuid,
@@ -2283,10 +2286,20 @@ export class UserUseCases {
     }
   }
 
-  async getUserCredentials(user: User, tokenExpirationTime?: string | number) {
+  async getUserCredentials(
+    user: User,
+    tokenExpirationTime?: string | number,
+    sessionId?: string,
+  ) {
     const [{ token: oldToken, newToken }, avatar, rootFolder, keys] =
       await Promise.all([
-        this.getAuthTokens(user, undefined, tokenExpirationTime),
+        this.getAuthTokens(
+          user,
+          undefined,
+          tokenExpirationTime,
+          undefined,
+          sessionId,
+        ),
         this.getAvatarUrl(user.avatar),
         this.getOrCreateUserRootFolderAndBucket(user),
         this.keyServerUseCases.findUserKeys(user.id),

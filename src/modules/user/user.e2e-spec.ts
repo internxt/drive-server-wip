@@ -518,6 +518,57 @@ describe('User Registration E2E', () => {
       await renewSessionWith(newToken).expect(HttpStatus.OK);
     });
 
+    it('When a session is renewed, then the new token keeps the same session', async () => {
+      const { newToken } = await userUseCases.getAuthTokens(account.user);
+      const { sid } = jwt.decode(newToken) as jwt.JwtPayload;
+
+      const response = await renewSessionWith(newToken).expect(HttpStatus.OK);
+
+      expect(jwt.decode(response.body.newToken)).toMatchObject({ sid });
+    });
+
+    it('When a session is renewed from the CLI, then the new token keeps the same session', async () => {
+      const { newToken } = await userUseCases.getAuthTokens(account.user);
+      const { sid } = jwt.decode(newToken) as jwt.JwtPayload;
+
+      const response = await request(app.getHttpServer())
+        .get('/users/cli/refresh')
+        .set('Authorization', `Bearer ${newToken}`)
+        .expect(HttpStatus.OK);
+
+      expect(jwt.decode(response.body.newToken)).toMatchObject({ sid });
+    });
+
+    it('When the credentials are requested, then the new token keeps the same session', async () => {
+      const { newToken } = await userUseCases.getAuthTokens(account.user);
+      const { sid } = jwt.decode(newToken) as jwt.JwtPayload;
+
+      const response = await request(app.getHttpServer())
+        .get(`/users/c/${account.user.uuid}`)
+        .set('Authorization', `Bearer ${newToken}`)
+        .expect(HttpStatus.OK);
+
+      expect(jwt.decode(response.body.newToken)).toMatchObject({ sid });
+    });
+
+    it('When a token issued before sessions existed is renewed twice, then both renewals keep the same session', async () => {
+      const { jti } = jwt.decode(account.token) as jwt.JwtPayload;
+
+      const firstRenewal = await renewSessionWith(account.token).expect(
+        HttpStatus.OK,
+      );
+      const secondRenewal = await renewSessionWith(account.token).expect(
+        HttpStatus.OK,
+      );
+
+      expect(jwt.decode(firstRenewal.body.newToken)).toMatchObject({
+        sid: jti,
+      });
+      expect(jwt.decode(secondRenewal.body.newToken)).toMatchObject({
+        sid: jti,
+      });
+    });
+
     it('When the token comes from the account recovery email, then it is rejected', async () => {
       await userUseCases.sendAccountRecoveryEmail(account.user.email);
       const [, , { recovery_url: link }] = mailer.send.mock
