@@ -1143,4 +1143,43 @@ describe('SharingController', () => {
       );
     });
   });
+
+  describe.each([
+    ['getPublicSharedFileDownloadAccess'],
+    ['getPublicSharedThumbnailDownloadAccess'],
+  ] as const)('%s', (method) => {
+    test('When there is no code, then it throws bad request and does not call the service', () => {
+      jest.spyOn(sharingService, method);
+
+      expect(() =>
+        controller[method]('sharing-id', 'file-uuid', undefined, 'access'),
+      ).toThrow(BadRequestException);
+      expect(sharingService[method]).not.toHaveBeenCalled();
+    });
+
+    test('When requesting access, then it delegates to the service with the code and access token', async () => {
+      const access = {
+        bucket: 'b',
+        fileId: 'f',
+        encryptionKey: 'k',
+        token: 't',
+      };
+      jest.spyOn(sharingService, method).mockResolvedValue(access);
+
+      const result = await controller[method](
+        'sharing-id',
+        'file-uuid',
+        'code',
+        'access',
+      );
+
+      expect(result).toBe(access);
+      expect(sharingService[method]).toHaveBeenCalledWith(
+        'sharing-id',
+        'file-uuid',
+        'code',
+        'access',
+      );
+    });
+  });
 });

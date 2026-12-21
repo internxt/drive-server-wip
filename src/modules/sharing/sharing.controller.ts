@@ -60,6 +60,7 @@ import { WorkspacesInBehalfGuard } from '../workspaces/guards/workspaces-resourc
 import { GetDataFromRequest } from '../../common/extract-data-from-request';
 import { WorkspaceLogAction } from '../workspaces/decorators/workspace-log-action.decorator';
 import { WorkspaceLogGlobalActionType } from '../workspaces/attributes/workspace-logs.attributes';
+import { type File } from '../file/file.domain';
 import { ValidateUUIDPipe } from '../../common/pipes/validate-uuid.pipe';
 import { ItemSharingInfoDto } from './dto/response/get-item-sharing-info.dto';
 import getEnv from '../../config/configuration';
@@ -415,6 +416,79 @@ export class SharingController {
       user,
       page,
       perPage,
+    );
+  }
+
+  @Get('/public/:sharingId/files/:fileUuid/download-access')
+  @Public()
+  @ApiOperation({
+    summary: 'Get download access for a file inside a public folder sharing',
+  })
+  @ApiParam({ name: 'sharingId', type: String })
+  @ApiParam({ name: 'fileUuid', type: String })
+  @ApiHeader({
+    name: 'x-share-code',
+    description: 'Sharing code',
+    required: true,
+  })
+  @ApiHeader({
+    name: 'x-share-access-token',
+    description:
+      'Access token returned by the sharing meta of protected sharings',
+    required: false,
+  })
+  @ApiOkResponse({ description: 'Bucket, file id, encryption key and token' })
+  getPublicSharedFileDownloadAccess(
+    @Param('sharingId', ValidateUUIDPipe) sharingId: Sharing['id'],
+    @Param('fileUuid', ValidateUUIDPipe) fileUuid: File['uuid'],
+    @Headers('x-share-code') code?: string,
+    @Headers('x-share-access-token') accessToken?: string,
+  ) {
+    if (!code) {
+      throw new BadRequestException('Code is required');
+    }
+    return this.sharingService.getPublicSharedFileDownloadAccess(
+      sharingId,
+      fileUuid,
+      code,
+      accessToken,
+    );
+  }
+
+  @Get('/public/:sharingId/files/:fileUuid/thumbnail-download-access')
+  @Public()
+  @ApiOperation({
+    summary:
+      'Get download access for the thumbnail of a file inside a public folder sharing',
+  })
+  @ApiParam({ name: 'sharingId', type: String })
+  @ApiParam({ name: 'fileUuid', type: String })
+  @ApiHeader({
+    name: 'x-share-code',
+    description: 'Sharing code',
+    required: true,
+  })
+  @ApiHeader({
+    name: 'x-share-access-token',
+    description:
+      'Access token returned by the sharing meta of protected sharings',
+    required: false,
+  })
+  @ApiOkResponse({ description: 'Bucket, file id, encryption key and token' })
+  getPublicSharedThumbnailDownloadAccess(
+    @Param('sharingId', ValidateUUIDPipe) sharingId: Sharing['id'],
+    @Param('fileUuid', ValidateUUIDPipe) fileUuid: File['uuid'],
+    @Headers('x-share-code') code?: string,
+    @Headers('x-share-access-token') accessToken?: string,
+  ) {
+    if (!code) {
+      throw new BadRequestException('Code is required');
+    }
+    return this.sharingService.getPublicSharedThumbnailDownloadAccess(
+      sharingId,
+      fileUuid,
+      code,
+      accessToken,
     );
   }
 
