@@ -977,13 +977,7 @@ describe('User use cases', () => {
       const sessionId = v4();
       jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
 
-      await userUseCases.getAuthTokens(
-        user,
-        undefined,
-        '3d',
-        undefined,
-        sessionId,
-      );
+      await userUseCases.getAuthTokens(user, { sessionId });
 
       expect(Sign).toHaveBeenCalledWith(
         expect.objectContaining({ sid: sessionId }),
@@ -995,7 +989,7 @@ describe('User use cases', () => {
     it('When tokens are issued without a session, then the token gets a new session', async () => {
       jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
 
-      await userUseCases.getAuthTokens(user, undefined, '3d');
+      await userUseCases.getAuthTokens(user);
 
       expect(Sign).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1020,7 +1014,7 @@ describe('User use cases', () => {
 
       jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
 
-      await userUseCases.getAuthTokens(user, customIat);
+      await userUseCases.getAuthTokens(user, { customIat });
 
       expect(SignEmail).toHaveBeenCalledWith(
         user.email,
@@ -1115,7 +1109,9 @@ describe('User use cases', () => {
         .spyOn(workspaceRepository, 'findUserAvailableWorkspaces')
         .mockResolvedValueOnce([{ workspace, workspaceUser }]);
 
-      await userUseCases.getAuthTokens(user, undefined, '14d');
+      await userUseCases.getAuthTokens(user, {
+        tokenExpirationTime: '14d',
+      });
 
       expect(SignEmail).toHaveBeenCalledWith(
         user.email,
@@ -5834,15 +5830,13 @@ describe('User use cases', () => {
           .spyOn(keyServerUseCases, 'findUserKeys')
           .mockResolvedValueOnce(keys);
 
-        const result = await userUseCases.getUserCredentials(testUser, '7d');
+        const result = await userUseCases.getUserCredentials(testUser, {
+          tokenExpirationTime: '7d',
+        });
 
-        expect(userUseCases.getAuthTokens).toHaveBeenCalledWith(
-          testUser,
-          undefined,
-          '7d',
-          undefined,
-          undefined,
-        );
+        expect(userUseCases.getAuthTokens).toHaveBeenCalledWith(testUser, {
+          tokenExpirationTime: '7d',
+        });
         expect(userUseCases.getAvatarUrl).toHaveBeenCalledWith(testUser.avatar);
         expect(
           userUseCases.getOrCreateUserRootFolderAndBucket,
@@ -5868,15 +5862,15 @@ describe('User use cases', () => {
           .spyOn(keyServerUseCases, 'findUserKeys')
           .mockResolvedValueOnce({ kyber: null, ecc: null });
 
-        await userUseCases.getUserCredentials(testUser, '7d', sessionId);
-
-        expect(userUseCases.getAuthTokens).toHaveBeenCalledWith(
-          testUser,
-          undefined,
-          '7d',
-          undefined,
+        await userUseCases.getUserCredentials(testUser, {
+          tokenExpirationTime: '7d',
           sessionId,
-        );
+        });
+
+        expect(userUseCases.getAuthTokens).toHaveBeenCalledWith(testUser, {
+          tokenExpirationTime: '7d',
+          sessionId,
+        });
       });
 
       it('When the user has backups and photos buckets, then both are returned', async () => {

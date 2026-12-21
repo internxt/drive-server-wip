@@ -144,6 +144,13 @@ type NewUser = Pick<
   emailVerified?: UserAttributes['emailVerified'];
 };
 
+interface AuthTokensOptions {
+  customIat?: number;
+  tokenExpirationTime?: string | number;
+  platform?: string;
+  sessionId?: string;
+}
+
 @Injectable()
 export class UserUseCases {
   constructor(
@@ -487,11 +494,7 @@ export class UserUseCases {
         ).catch(notifySignUpError);
       }
 
-      const { newToken, token } = await this.getAuthTokens(
-        user,
-        undefined,
-        '3d',
-      );
+      const { newToken, token } = await this.getAuthTokens(user);
 
       return {
         token,
@@ -997,10 +1000,12 @@ export class UserUseCases {
 
   async getAuthTokens(
     user: User,
-    customIat?: number,
-    tokenExpirationTime: string | number = '3d',
-    platform?: string,
-    sessionId?: string,
+    {
+      customIat,
+      tokenExpirationTime = '3d',
+      platform,
+      sessionId,
+    }: AuthTokensOptions = {},
   ): Promise<{ token: string; newToken: string }> {
     const jti = v4();
     const sid = sessionId ?? v7();
@@ -1665,7 +1670,7 @@ export class UserUseCases {
       user.username = emails.newEmail;
     }
 
-    const { newToken, token } = await this.getAuthTokens(user, undefined, '3d');
+    const { newToken, token } = await this.getAuthTokens(user);
 
     return {
       ...emails,
@@ -1772,12 +1777,9 @@ export class UserUseCases {
         throw new UnauthorizedException('Wrong 2-factor auth code');
       }
     }
-    const { token, newToken } = await this.getAuthTokens(
-      userData,
-      undefined,
-      '3d',
-      loginAccessDto.platform,
-    );
+    const { token, newToken } = await this.getAuthTokens(userData, {
+      platform: loginAccessDto.platform,
+    });
     await this.userRepository.loginFailed(userData, false);
 
     this.updateByUuid(userData.uuid, { updatedAt: new Date() });
@@ -2288,18 +2290,11 @@ export class UserUseCases {
 
   async getUserCredentials(
     user: User,
-    tokenExpirationTime?: string | number,
-    sessionId?: string,
+    options: Pick<AuthTokensOptions, 'tokenExpirationTime' | 'sessionId'> = {},
   ) {
     const [{ token: oldToken, newToken }, avatar, rootFolder, keys] =
       await Promise.all([
-        this.getAuthTokens(
-          user,
-          undefined,
-          tokenExpirationTime,
-          undefined,
-          sessionId,
-        ),
+        this.getAuthTokens(user, options),
         this.getAvatarUrl(user.avatar),
         this.getOrCreateUserRootFolderAndBucket(user),
         this.keyServerUseCases.findUserKeys(user.id),

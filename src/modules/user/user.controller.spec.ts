@@ -2203,11 +2203,10 @@ describe('User Controller', () => {
 
       await userController.cliRefresh(user, sessionId);
 
-      expect(userUseCases.getUserCredentials).toHaveBeenCalledWith(
-        user,
-        expect.anything(),
+      expect(userUseCases.getUserCredentials).toHaveBeenCalledWith(user, {
+        tokenExpirationTime: expect.anything(),
         sessionId,
-      );
+      });
     });
 
     it('When user does not have CLI access, then it fails', async () => {
@@ -2236,11 +2235,10 @@ describe('User Controller', () => {
       const result = await userController.refreshToken(user, sessionId);
 
       expect(result).toEqual(mockCredentials);
-      expect(userUseCases.getUserCredentials).toHaveBeenCalledWith(
-        user,
-        expect.anything(),
+      expect(userUseCases.getUserCredentials).toHaveBeenCalledWith(user, {
+        tokenExpirationTime: expect.anything(),
         sessionId,
-      );
+      });
     });
   });
 

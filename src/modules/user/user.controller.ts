@@ -481,11 +481,9 @@ export class UserController {
       throw new ForbiddenException();
     }
 
-    const userCredentials = await this.userUseCases.getUserCredentials(
-      user,
-      undefined,
+    const userCredentials = await this.userUseCases.getUserCredentials(user, {
       sessionId,
-    );
+    });
     return userCredentials;
   }
 
@@ -500,11 +498,10 @@ export class UserController {
     @UserDecorator() user: User,
     @SessionId() sessionId?: string,
   ): Promise<RefreshUserTokensDto> {
-    const userCredentials = await this.userUseCases.getUserCredentials(
-      user,
-      JWT_7DAYS_EXPIRATION,
+    const userCredentials = await this.userUseCases.getUserCredentials(user, {
+      tokenExpirationTime: JWT_7DAYS_EXPIRATION,
       sessionId,
-    );
+    });
     return userCredentials;
   }
 
@@ -542,11 +539,10 @@ export class UserController {
         );
       }
 
-      const userCredentials = await this.userUseCases.getUserCredentials(
-        user,
-        JWT_7DAYS_EXPIRATION,
+      const userCredentials = await this.userUseCases.getUserCredentials(user, {
+        tokenExpirationTime: JWT_7DAYS_EXPIRATION,
         sessionId,
-      );
+      });
 
       this.logger.log(
         { email: user.email, category: 'CLI-USER-REFRESH' },
@@ -621,10 +617,9 @@ export class UserController {
         privateKyberKey: updatePasswordDto?.privateKyberKey,
       });
 
-      const { token, newToken } = await this.userUseCases.getAuthTokens(
-        user,
-        getFutureIAT(),
-      );
+      const { token, newToken } = await this.userUseCases.getAuthTokens(user, {
+        customIat: getFutureIAT(),
+      });
 
       return { status: 'success', newToken, token };
     } catch (err) {

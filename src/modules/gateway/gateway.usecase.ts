@@ -240,11 +240,9 @@ export class GatewayUseCases {
       throw new NotFoundException('User not found');
     }
 
-    const tokens = await this.userUseCases.getAuthTokens(
-      user,
-      undefined,
-      JWT_1DAY_EXPIRATION,
-    );
+    const tokens = await this.userUseCases.getAuthTokens(user, {
+      tokenExpirationTime: JWT_1DAY_EXPIRATION,
+    });
 
     const folder = await this.folderRepository.findById(user.rootFolderId);
 
