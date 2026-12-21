@@ -31,6 +31,7 @@ import { BridgeService } from '../../externals/bridge/bridge.service';
 import { InvitationAcceptedEvent } from '../../externals/notifications/events/invitation-accepted.event';
 import { NotificationService } from '../../externals/notifications/notification.service';
 import {
+  getFutureIAT,
   Sign,
   SignEmail,
   SignWithCustomDuration,
@@ -348,6 +349,15 @@ export class UserUseCases {
 
   updateByUuid(userUuid: User['uuid'], payload: Partial<User>) {
     return this.userRepository.updateByUuid(userUuid, payload);
+  }
+
+  async updateTwoFactorSecret(user: User, secret: User['secret_2FA']) {
+    await this.userRepository.updateByUuid(user.uuid, {
+      secret_2FA: secret,
+      lastPasswordChangedAt: Time.now(),
+    });
+
+    return this.getAuthTokens(user, getFutureIAT());
   }
 
   /**
@@ -1652,6 +1662,9 @@ export class UserUseCases {
     await this.attemptChangeEmailRepository.acceptAttemptChangeEmail(
       attemptChangeEmailId,
     );
+    await this.userRepository.updateByUuid(attemptChangeEmail.userUuid, {
+      lastPasswordChangedAt: Time.now(),
+    });
 
     const user = await this.userRepository.findByUuid(
       attemptChangeEmail.userUuid,
@@ -1662,7 +1675,11 @@ export class UserUseCases {
       user.username = emails.newEmail;
     }
 
-    const { newToken, token } = await this.getAuthTokens(user, undefined, '3d');
+    const { newToken, token } = await this.getAuthTokens(
+      user,
+      getFutureIAT(),
+      '3d',
+    );
 
     return {
       ...emails,

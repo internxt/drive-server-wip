@@ -232,11 +232,12 @@ export class AuthController {
       updateTfaDto.key,
       updateTfaDto.code,
     );
-    await this.userUseCases.updateByUuid(user.uuid, {
-      secret_2FA: updateTfaDto.key,
-    });
+    const { token, newToken } = await this.userUseCases.updateTwoFactorSecret(
+      user,
+      updateTfaDto.key,
+    );
 
-    return { message: 'ok' };
+    return { message: 'ok', token, newToken };
   }
 
   @Delete('/tfa')
@@ -278,8 +279,12 @@ export class AuthController {
       }
     }
 
-    await this.userUseCases.updateByUuid(user.uuid, { secret_2FA: null });
-    return { message: 'ok' };
+    const { token, newToken } = await this.userUseCases.updateTwoFactorSecret(
+      user,
+      null,
+    );
+
+    return { message: 'ok', token, newToken };
   }
 
   @Get('/are-credentials-correct')

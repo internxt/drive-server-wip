@@ -403,6 +403,71 @@ describe('User Authentication E2E', () => {
           .expect(HttpStatus.OK);
       });
 
+      it('When 2FA is enabled, then older tokens are rejected and the returned token works', async () => {
+        const { email, password } = await registerUser(
+          await generateValidRegistrationData(),
+        );
+        const login = await request(app.getHttpServer())
+          .post('/auth/login/access')
+          .send({ email, password })
+          .expect(HttpStatus.OK);
+        const previousToken = login.body.newToken;
+        const secret = generateTfaSecret();
+
+        const response = await request(app.getHttpServer())
+          .put('/auth/tfa')
+          .set('Authorization', `Bearer ${previousToken}`)
+          .send({
+            key: secret,
+            code: speakeasy.totp({ secret, encoding: 'base32' }),
+          })
+          .expect(HttpStatus.OK);
+
+        await request(app.getHttpServer())
+          .get('/users/refresh')
+          .set('Authorization', `Bearer ${previousToken}`)
+          .expect(HttpStatus.UNAUTHORIZED);
+        await request(app.getHttpServer())
+          .get('/users/refresh')
+          .set('Authorization', `Bearer ${response.body.newToken}`)
+          .expect(HttpStatus.OK);
+      });
+
+      it('When 2FA is disabled, then older tokens are rejected and the returned token works', async () => {
+        const { email, password, userId } = await registerUser(
+          await generateValidRegistrationData(),
+        );
+        const secret = generateTfaSecret();
+        await userModel.update(
+          { secret_2FA: secret },
+          { where: { id: userId } },
+        );
+        const login = await request(app.getHttpServer())
+          .post('/auth/login/access')
+          .send({
+            email,
+            password,
+            tfa: speakeasy.totp({ secret, encoding: 'base32' }),
+          })
+          .expect(HttpStatus.OK);
+        const previousToken = login.body.newToken;
+
+        const response = await request(app.getHttpServer())
+          .delete('/auth/tfa')
+          .set('Authorization', `Bearer ${previousToken}`)
+          .send({ code: speakeasy.totp({ secret, encoding: 'base32' }) })
+          .expect(HttpStatus.OK);
+
+        await request(app.getHttpServer())
+          .get('/users/refresh')
+          .set('Authorization', `Bearer ${previousToken}`)
+          .expect(HttpStatus.UNAUTHORIZED);
+        await request(app.getHttpServer())
+          .get('/users/refresh')
+          .set('Authorization', `Bearer ${response.body.newToken}`)
+          .expect(HttpStatus.OK);
+      });
+
       it('When user has 2FA enabled, then /auth/login returns tfa true', async () => {
         const registrationData = await generateValidRegistrationData();
         const { userId } = await registerUser(registrationData);

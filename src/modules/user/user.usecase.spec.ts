@@ -746,7 +746,7 @@ describe('User use cases', () => {
   });
 
   describe('acceptAttemptChangeEmail', () => {
-    it('When accepting an attempt, Then it should return new email details with a new token', async () => {
+    it('When the email change is accepted, then older tokens stop being valid and new tokens are returned', async () => {
       const encryptedId = 'encryptedId';
       const decryptedId = '1';
       const newEmail = 'newemail@example.com';
@@ -777,11 +777,16 @@ describe('User use cases', () => {
         .mockResolvedValueOnce(User.build({ ...user }));
       jest.spyOn(configService, 'get').mockReturnValueOnce('a-secret-key');
 
+      jest.spyOn(userRepository, 'updateByUuid').mockResolvedValue(undefined);
+
       const result = await userUseCases.acceptAttemptChangeEmail(
         user,
         encryptedId,
       );
 
+      expect(userRepository.updateByUuid).toHaveBeenCalledWith(user.uuid, {
+        lastPasswordChangedAt: expect.any(Date),
+      });
       expect(result).toMatchObject({
         oldEmail: user.email,
         newEmail: newEmail,
@@ -1502,6 +1507,28 @@ describe('User use cases', () => {
         userUuid,
         payload,
       );
+    });
+  });
+
+  describe('updateTwoFactorSecret', () => {
+    it('When the 2FA secret changes, then older tokens stop being valid and new tokens are issued', async () => {
+      const user = newUser();
+      const nowInSeconds = Math.floor(Date.now() / 1000);
+      jest.spyOn(userRepository, 'updateByUuid').mockResolvedValue(undefined);
+      jest
+        .spyOn(userUseCases, 'getAuthTokens')
+        .mockResolvedValueOnce({ token: 'token', newToken: 'newToken' });
+
+      const result = await userUseCases.updateTwoFactorSecret(user, 'secret');
+
+      expect(userRepository.updateByUuid).toHaveBeenCalledWith(user.uuid, {
+        secret_2FA: 'secret',
+        lastPasswordChangedAt: expect.any(Date),
+      });
+      const [, issuedAt] = jest.mocked(userUseCases.getAuthTokens).mock
+        .calls[0];
+      expect(issuedAt).toBeGreaterThan(nowInSeconds);
+      expect(result).toEqual({ token: 'token', newToken: 'newToken' });
     });
   });
 
