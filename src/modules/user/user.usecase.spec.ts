@@ -969,32 +969,25 @@ describe('User use cases', () => {
   describe('getAuthTokens', () => {
     const jwtSecret = 'secret-jwt';
 
+    const sessionId = v4();
+
     beforeEach(() => {
       jest.spyOn(configService, 'get').mockReturnValueOnce(jwtSecret);
+      jest
+        .spyOn(userUseCases['userSessionService'], 'refreshOrCreateSession')
+        .mockResolvedValue(sessionId);
     });
 
-    it('When tokens are issued for an existing session, then the token keeps that session', async () => {
-      const sessionId = v4();
+    it('When tokens are issued for a session, then that session is refreshed and set in the token', async () => {
       jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
 
       await userUseCases.getAuthTokens(user, { sessionId });
 
+      expect(
+        userUseCases['userSessionService'].refreshOrCreateSession,
+      ).toHaveBeenCalledWith(user.uuid, sessionId);
       expect(Sign).toHaveBeenCalledWith(
         expect.objectContaining({ sid: sessionId }),
-        jwtSecret,
-        '3d',
-      );
-    });
-
-    it('When tokens are issued without a session, then the token gets a new session', async () => {
-      jest.spyOn(configService, 'get').mockReturnValue(jwtSecret as never);
-
-      await userUseCases.getAuthTokens(user);
-
-      expect(Sign).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sid: expect.stringMatching('[a-f0-9-]{36}'),
-        }),
         jwtSecret,
         '3d',
       );
@@ -1027,7 +1020,7 @@ describe('User use cases', () => {
         {
           type: 'session',
           jti: expect.stringMatching('[a-f0-9-]{36}'),
-          sid: expect.stringMatching('[a-f0-9-]{36}'),
+          sid: sessionId,
           sub: user.uuid,
           payload: {
             uuid: user.uuid,
@@ -1075,7 +1068,7 @@ describe('User use cases', () => {
         {
           type: 'session',
           jti: expect.stringMatching('[a-f0-9-]{36}'),
-          sid: expect.stringMatching('[a-f0-9-]{36}'),
+          sid: sessionId,
           sub: user.uuid,
           payload: {
             uuid: user.uuid,
@@ -1124,7 +1117,7 @@ describe('User use cases', () => {
         {
           type: 'session',
           jti: expect.stringMatching('[a-f0-9-]{36}'),
-          sid: expect.stringMatching('[a-f0-9-]{36}'),
+          sid: sessionId,
           sub: user.uuid,
           payload: {
             uuid: user.uuid,

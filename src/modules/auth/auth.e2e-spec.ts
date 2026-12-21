@@ -18,6 +18,9 @@ import { FileModel } from '../file/file.model';
 import { KeyServerModel } from '../keyserver/key-server.model';
 import { CryptoService } from '../../externals/crypto/crypto.service';
 import getEnv from '../../config/configuration';
+import { Time } from '../../lib/time';
+import { UserSessionModel } from './sessions/user-session.model';
+import { MAX_SESSIONS_PER_USER } from './sessions/user-session.service';
 
 describe('User Authentication E2E', () => {
   let app: NestExpressApplication;
@@ -25,6 +28,7 @@ describe('User Authentication E2E', () => {
   let folderModel: typeof FolderModel;
   let fileModel: typeof FileModel;
   let keyServerModel: typeof KeyServerModel;
+  let userSessionModel: typeof UserSessionModel;
   let cryptoService: CryptoService;
   let createdUserIds: number[] = [];
 
@@ -38,7 +42,12 @@ describe('User Authentication E2E', () => {
 
   const registerUser = async (
     data: RegisterUserDto,
-  ): Promise<{ email: string; password: string; userId: number }> => {
+  ): Promise<{
+    email: string;
+    password: string;
+    userId: number;
+    userUuid: string;
+  }> => {
     const encryptedData = encryptRegistrationData(data);
     await request(app.getHttpServer())
       .post('/users')
@@ -54,6 +63,7 @@ describe('User Authentication E2E', () => {
       email: data.email,
       password: encryptedData.password,
       userId: createdUser.id,
+      userUuid: createdUser.uuid,
     };
   };
 
@@ -63,6 +73,7 @@ describe('User Authentication E2E', () => {
     folderModel = app.get(getModelToken(FolderModel));
     fileModel = app.get(getModelToken(FileModel));
     keyServerModel = app.get(getModelToken(KeyServerModel));
+    userSessionModel = app.get(getModelToken(UserSessionModel));
     cryptoService = app.get(CryptoService);
   });
 
@@ -339,6 +350,68 @@ describe('User Authentication E2E', () => {
 
         const user = await userModel.findOne({ where: { id: userId } });
         expect(user.errorLoginCount).toBe(0);
+      });
+    });
+
+    describe('User sessions', () => {
+      const logIn = async (email: string, password: string) => {
+        const response = await request(app.getHttpServer())
+          .post('/auth/login/access')
+          .send({ email, password })
+          .expect(HttpStatus.OK);
+        const { sid } = app.get(JwtService).decode(response.body.newToken);
+
+        return { sessionId: sid };
+      };
+
+      it('When the user logs in, then the session of the token is stored', async () => {
+        const { email, password, userUuid } = await registerUser(
+          await generateValidRegistrationData(),
+        );
+
+        const { sessionId } = await logIn(email, password);
+
+        const session = await userSessionModel.findByPk(sessionId);
+        expect(session.userUuid).toBe(userUuid);
+      });
+
+      it('When the user logs in with the maximum number of sessions, then only their least recently refreshed session is removed', async () => {
+        const { email, password, userUuid } = await registerUser(
+          await generateValidRegistrationData(),
+        );
+        const anotherUser = await registerUser(
+          await generateValidRegistrationData(),
+        );
+        const anotherUserSession = await userSessionModel.create({
+          userUuid: anotherUser.userUuid,
+          lastRefreshedAt: Time.daysAgo(60),
+        });
+        const leastRecentSession = await userSessionModel.create({
+          userUuid,
+          lastRefreshedAt: Time.daysAgo(30),
+        });
+        const currentSessions = await userSessionModel.count({
+          where: { userUuid },
+        });
+        await userSessionModel.bulkCreate(
+          Array.from(
+            { length: MAX_SESSIONS_PER_USER - currentSessions },
+            () => ({ userUuid, lastRefreshedAt: Time.daysAgo(1) }),
+          ),
+        );
+
+        const { sessionId } = await logIn(email, password);
+
+        const sessions = await userSessionModel.findAll({
+          where: { userUuid },
+        });
+        const sessionIds = sessions.map(({ id }) => id);
+        expect(sessionIds).toHaveLength(MAX_SESSIONS_PER_USER);
+        expect(sessionIds).toContain(sessionId);
+        expect(sessionIds).not.toContain(leastRecentSession.id);
+        expect(
+          await userSessionModel.findByPk(anotherUserSession.id),
+        ).not.toBeNull();
       });
     });
 
