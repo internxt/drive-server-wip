@@ -15,6 +15,7 @@ import { UserModule } from '../user/user.module';
 import { SharingRolesModel } from './models/sharing-roles.model';
 import { UserReferralModel } from '../user/user-referrals.repository';
 import { BridgeModule } from '../../externals/bridge/bridge.module';
+import { ThumbnailModule } from '../thumbnail/thumbnail.module';
 import { AppSumoModule } from '../app-sumo/app-sumo.module';
 import { FeatureLimitModule } from '../feature-limit/feature-limit.module';
 import { HttpClientModule } from '../../externals/http/http.module';
@@ -35,6 +36,7 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
     forwardRef(() => FolderModule),
     forwardRef(() => WorkspacesModule),
     BridgeModule,
+    ThumbnailModule,
     AppSumoModule,
     forwardRef(() => UserModule),
     forwardRef(() => FeatureLimitModule),

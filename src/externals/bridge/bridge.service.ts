@@ -13,6 +13,7 @@ import { BridgeException } from './exception/bridge.exception';
 import { BridgeUserEmailAlreadyInUseException } from './exception/bridge-user-email-already-in-use.exception';
 
 const NETWORK_TOKEN_AUDIENCE = 'bridge-network';
+const MAX_OLD_FILE_PARTS = 10000;
 
 function signToken(duration: string, secret: string, isDevelopment?: boolean) {
   return signWithExpiry({}, Buffer.from(secret, 'base64').toString('utf8'), {
@@ -74,6 +75,65 @@ export class BridgeService {
         },
       },
     });
+  }
+
+  async getDownloadSource(
+    owner: Pick<UserAttributes, 'bridgeUser' | 'userId'>,
+    bucketId: FileAttributes['bucket'],
+    fileId: FileAttributes['fileId'],
+  ): Promise<{ urls: string[]; index: string; hmac: string | null } | null> {
+    const fileUrl = `${this.networkUrl}/buckets/${bucketId}/files/${fileId}`;
+    const params = {
+      headers: {
+        ...this.authorizationHeaders(owner.bridgeUser, owner.userId),
+        ...this.clientHeader(),
+      },
+    };
+
+    try {
+      const { data: file } = await this.httpClient.get(
+        `${fileUrl}/info`,
+        params,
+      );
+      let parts: { index: number; url: string }[] = file.shards;
+
+      if (!parts) {
+        // Old files (v1) do not include their parts. Parity ones are not content
+        const response = await this.httpClient.get(
+          `${fileUrl}?skip=0&limit=${MAX_OLD_FILE_PARTS}`,
+          params,
+        );
+        parts = response.data.filter(({ parity }) => !parity);
+      }
+
+      if (parts.length === 0 || parts.some(({ url }) => !url)) {
+        throw new Error('Missing file parts');
+      }
+
+      parts.sort((a, b) => a.index - b.index);
+
+      return {
+        urls: parts.map(({ url }) => url),
+        index: file.index,
+        hmac: file.shards ? (file.hmac?.value ?? null) : null,
+      };
+    } catch (error) {
+      Logger.warn(
+        {
+          bucketId,
+          fileId,
+          status: error.response?.status,
+          error: error.message,
+        },
+        '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File can not be downloaded',
+      );
+
+      if (error.response?.status === HttpStatus.NOT_FOUND) {
+        return null;
+      }
+
+      throw error;
+    }
   }
 
   async createBucket(
