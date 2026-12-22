@@ -4153,6 +4153,7 @@ describe('Sharing Use Cases', () => {
         sharedRootFolderId: sharedFolder.uuid,
         folder: { uuid: subfolder.uuid },
       });
+      folderUseCases.getByUuid.mockResolvedValue(subfolder);
       usersUsecases.getUser.mockResolvedValue(owner);
       fileRepository.findByUuids.mockResolvedValue([file]);
       bridgeService.getDownloadSource.mockResolvedValue({
@@ -4215,6 +4216,21 @@ describe('Sharing Use Cases', () => {
       const links = await requestLinks([file, anotherFile]);
 
       expect(links.map(({ fileUuid }) => fileUuid)).toEqual([file.uuid]);
+    });
+
+    it('When the browsed folder is not available, then its files can not be downloaded', async () => {
+      folderUseCases.getByUuid.mockResolvedValue(null);
+
+      await expect(requestLinks([file])).rejects.toThrow(NotFoundException);
+      expect(folderUseCases.getByUuid).toHaveBeenCalledWith(subfolder.uuid);
+      expect(bridgeService.getDownloadSource).not.toHaveBeenCalled();
+    });
+
+    it('When the network fails for a file, then the request fails', async () => {
+      const networkError = new Error('Network error');
+      bridgeService.getDownloadSource.mockRejectedValue(networkError);
+
+      await expect(requestLinks([file])).rejects.toThrow(networkError);
     });
 
     it('When a file is not in the network, then it is left out', async () => {

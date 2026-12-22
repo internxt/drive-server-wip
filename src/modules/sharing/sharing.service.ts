@@ -634,6 +634,16 @@ export class SharingService {
       throw new SharingNavigationTokenInvalidException();
     }
 
+    if (navigation) {
+      const folder = await this.folderUsecases.getByUuid(
+        navigation.folder.uuid,
+      );
+
+      if (!folder) {
+        throw new NotFoundException();
+      }
+    }
+
     const owner = await this.usersUsecases.getUser(sharing.ownerId);
 
     const availableFiles: File[] = await this.fileRepository.findByUuids(

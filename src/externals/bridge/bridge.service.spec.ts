@@ -278,25 +278,32 @@ describe('Bridge Service', () => {
       );
     });
 
-    it('When a part of an old file is missing, then it can not be downloaded', async () => {
+    it('When a part of an old file is missing, then it fails', async () => {
       givenBridgeReturns({ index: 'index' }, [
         { index: 0, url: 'first' },
         { index: 1 },
       ]);
+
+      await expect(getSource()).rejects.toThrow('Missing file parts');
+    });
+
+    it('When the file is not in the network, then it can not be downloaded', async () => {
+      jest
+        .spyOn(httpClient, 'get')
+        .mockRejectedValueOnce({ response: { status: 404 } });
 
       const source = await getSource();
 
       expect(source).toBeNull();
     });
 
-    it('When the file is not in the network, then it can not be downloaded', async () => {
-      jest
-        .spyOn(httpClient, 'get')
-        .mockRejectedValueOnce(new Error('File not found'));
+    it.each([
+      ['responds with an error', { response: { status: 500 } }],
+      ['does not respond', new Error('timeout')],
+    ])('When the network %s, then it fails', async (_reason, error) => {
+      jest.spyOn(httpClient, 'get').mockRejectedValueOnce(error);
 
-      const source = await getSource();
-
-      expect(source).toBeNull();
+      await expect(getSource()).rejects.toBe(error);
     });
   });
 });

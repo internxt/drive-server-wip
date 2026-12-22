@@ -127,7 +127,12 @@ export class BridgeService {
         },
         '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File can not be downloaded',
       );
-      return null;
+
+      if (error.response?.status === HttpStatus.NOT_FOUND) {
+        return null;
+      }
+
+      throw error;
     }
   }
 
