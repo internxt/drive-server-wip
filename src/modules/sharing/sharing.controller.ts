@@ -14,7 +14,9 @@ import {
   NotFoundException,
   Headers,
   Patch,
+  HttpCode,
   HttpException,
+  HttpStatus,
   InternalServerErrorException,
   ParseEnumPipe,
 } from '@nestjs/common';
@@ -69,6 +71,8 @@ import {
   GetFoldersInSharedFolderResponseDto,
 } from './dto/response/get-folders-in-shared-folder.dto';
 import { GetItemsInSharedFolderQueryDto } from './dto/get-items-in-shared-folder.dto';
+import { GetPublicDownloadLinksDto } from './dto/get-public-download-links.dto';
+import { PublicDownloadLinksResponseDto } from './dto/response/public-download-links.dto';
 import { CaptchaGuard } from '../auth/captcha.guard';
 
 @ApiTags('Sharing')
@@ -416,6 +420,41 @@ export class SharingController {
       page,
       perPage,
     );
+  }
+
+  @Post('/public/:sharingId/download-links')
+  @Public()
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Get temporary urls to download files from a public sharing',
+  })
+  @ApiParam({ name: 'sharingId', description: 'Id of the sharing' })
+  @ApiHeader({ name: 'x-share-code', description: 'Sharing code' })
+  @ApiHeader({
+    name: 'x-share-access-token',
+    description:
+      'Access token returned by the sharing meta of protected sharings',
+    required: false,
+  })
+  @ApiOkResponse({ type: PublicDownloadLinksResponseDto })
+  async getPublicDownloadLinks(
+    @Param('sharingId', ValidateUUIDPipe) sharingId: Sharing['id'],
+    @Body() body: GetPublicDownloadLinksDto,
+    @Headers('x-share-code') code?: string,
+    @Headers('x-share-access-token') accessToken?: string,
+  ): Promise<PublicDownloadLinksResponseDto> {
+    if (!code) {
+      throw new BadRequestException('Code is required');
+    }
+
+    const links = await this.sharingService.getPublicDownloadLinks(
+      sharingId,
+      code,
+      body,
+      accessToken,
+    );
+
+    return { links };
   }
 
   @Get('/public/items/:sharedFolderId/files')

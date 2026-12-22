@@ -221,4 +221,76 @@ describe('Bridge Service', () => {
       expect(payload.exp - payload.iat).toBe(60);
     });
   });
+
+  describe('download link', () => {
+    const fileUrl = 'https://bridge.test/buckets/bucket/files/file-id';
+
+    const givenBridgeReturns = (...bodies: object[]) => {
+      const get = jest.spyOn(httpClient, 'get');
+      bodies.forEach((data) =>
+        get.mockResolvedValueOnce({ data } as AxiosResponse),
+      );
+      return get;
+    };
+
+    const getLink = () =>
+      service.getDownloadLink(mockedUser, 'bucket', 'file-id');
+
+    beforeEach(() => {
+      jest.spyOn(configService, 'get').mockReturnValue('https://bridge.test');
+    });
+
+    it('When the file exists, then its url and index are returned using the owner credentials', async () => {
+      const get = givenBridgeReturns({
+        index: 'index',
+        shards: [{ index: 0, url: 'url' }],
+      });
+
+      const link = await getLink();
+
+      expect(link).toEqual({ urls: ['url'], index: 'index' });
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(get).toHaveBeenCalledWith(`${fileUrl}/info`, {
+        headers: expect.objectContaining({
+          Authorization: expect.stringMatching(/^Basic /),
+        }),
+      });
+    });
+
+    it('When an old file is split in parts, then all its urls are returned in order', async () => {
+      const get = givenBridgeReturns({ index: 'index' }, [
+        { index: 1, url: 'second' },
+        { index: 0, url: 'first' },
+      ]);
+
+      const link = await getLink();
+
+      expect(link).toEqual({ urls: ['first', 'second'], index: 'index' });
+      expect(get).toHaveBeenLastCalledWith(
+        `${fileUrl}?skip=0&limit=10000`,
+        expect.anything(),
+      );
+    });
+
+    it('When a part of an old file is missing, then there is no link', async () => {
+      givenBridgeReturns({ index: 'index' }, [
+        { index: 0, url: 'first' },
+        { index: 1 },
+      ]);
+
+      const link = await getLink();
+
+      expect(link).toBeNull();
+    });
+
+    it('When the file is not in the network, then there is no link', async () => {
+      jest
+        .spyOn(httpClient, 'get')
+        .mockRejectedValueOnce(new Error('File not found'));
+
+      const link = await getLink();
+
+      expect(link).toBeNull();
+    });
+  });
 });

@@ -13,6 +13,9 @@ import { BridgeException } from './exception/bridge.exception';
 import { BridgeUserEmailAlreadyInUseException } from './exception/bridge-user-email-already-in-use.exception';
 
 const NETWORK_TOKEN_AUDIENCE = 'bridge-network';
+const MAX_OLD_FILE_PARTS = 10000;
+
+type FilePart = { index: number; url: string };
 
 function signToken(duration: string, secret: string, isDevelopment?: boolean) {
   return signWithExpiry({}, Buffer.from(secret, 'base64').toString('utf8'), {
@@ -74,6 +77,58 @@ export class BridgeService {
         },
       },
     });
+  }
+
+  async getDownloadLink(
+    owner: Pick<UserAttributes, 'bridgeUser' | 'userId'>,
+    bucketId: FileAttributes['bucket'],
+    fileId: FileAttributes['fileId'],
+  ): Promise<{ urls: string[]; index: string } | null> {
+    const fileUrl = `${this.networkUrl}/buckets/${bucketId}/files/${fileId}`;
+    const params = {
+      headers: {
+        ...this.authorizationHeaders(owner.bridgeUser, owner.userId),
+        ...this.clientHeader(),
+      },
+    };
+
+    try {
+      const { data: info } = await this.httpClient.get(
+        `${fileUrl}/info`,
+        params,
+      );
+      let parts: FilePart[] = info.shards;
+
+      if (!parts) {
+        // Old files (v1) do not include their parts
+        const response = await this.httpClient.get(
+          `${fileUrl}?skip=0&limit=${MAX_OLD_FILE_PARTS}`,
+          params,
+        );
+        parts = response.data;
+      }
+
+      if (parts.length === 0 || parts.some(({ url }) => !url)) {
+        throw new Error('Missing file parts');
+      }
+
+      const urls = [...parts]
+        .sort((a, b) => a.index - b.index)
+        .map(({ url }) => url);
+
+      return { urls, index: info.index };
+    } catch (error) {
+      Logger.warn(
+        {
+          bucketId,
+          fileId,
+          status: error.response?.status,
+          error: error.message,
+        },
+        '[BRIDGE_SERVICE/DOWNLOAD_LINK]: File without download link',
+      );
+      return null;
+    }
   }
 
   async createBucket(

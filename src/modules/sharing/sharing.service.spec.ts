@@ -29,6 +29,7 @@ import { type SequelizeSharingRepository } from './sharing.repository';
 import { type FolderUseCases } from '../folder/folder.usecase';
 import { type FileUseCases } from '../file/file.usecase';
 import { type UserUseCases } from '../user/user.usecase';
+import { type SequelizeThumbnailRepository } from '../thumbnail/thumbnail.repository';
 import { type SequelizeFileRepository } from '../file/file.repository';
 import {
   type Role,
@@ -39,7 +40,15 @@ import {
   SharingItemType,
   SharingType,
 } from './sharing.domain';
-import { FileStatus, type FileAttributes } from '../file/file.domain';
+import {
+  type File,
+  FileStatus,
+  type FileAttributes,
+} from '../file/file.domain';
+import { type Folder } from '../folder/folder.domain';
+import { type Thumbnail } from '../thumbnail/thumbnail.domain';
+import { PublicDownloadType } from './dto/get-public-download-links.dto';
+import { SharingNavigationTokenInvalidException } from './exception/sharing-navigation-token-invalid.exception';
 import { SharingNotFoundException } from './exception/sharing-not-found.exception';
 import { SharingAccessTokenInvalidException } from './exception/sharing-access-token-invalid.exception';
 import { type GetInviteDto } from './dto/get-invites.dto';
@@ -67,6 +76,7 @@ describe('Sharing Use Cases', () => {
   let usersUsecases: DeepMocked<UserUseCases>;
   let config: DeepMocked<ConfigService>;
   let bridgeService: DeepMocked<BridgeService>;
+  let thumbnailRepository: DeepMocked<SequelizeThumbnailRepository>;
 
   beforeEach(async () => {
     sharingRepository = createMock<SequelizeSharingRepository>();
@@ -76,6 +86,7 @@ describe('Sharing Use Cases', () => {
     usersUsecases = createMock<UserUseCases>();
     config = createMock<ConfigService>();
     bridgeService = createMock<BridgeService>();
+    thumbnailRepository = createMock<SequelizeThumbnailRepository>();
 
     // Mock specific config values that are needed for MailerService
     config.get.mockImplementation((key: string) => {
@@ -102,6 +113,7 @@ describe('Sharing Use Cases', () => {
       usersUsecases,
       config,
       bridgeService,
+      thumbnailRepository,
     );
   });
 
@@ -4097,5 +4109,206 @@ describe('Sharing Use Cases', () => {
 
       expect(usersUsecases.getUser).toHaveBeenCalled();
     });
+  });
+
+  describe('Public download links', () => {
+    const code = 'sharing-code';
+    const sharingKey = 'sharing-key';
+    const owner = newUser();
+    const sharedFolder = newFolder({ owner });
+    const subfolder = newFolder({ owner });
+    const file = newFile({ owner, folder: subfolder });
+
+    const givenPublicSharing = (
+      item: File | Folder,
+      encryptedPassword?: string,
+    ) => {
+      const sharing = newSharing({
+        owner,
+        item,
+        sharingType: SharingType.Public,
+        encryptedPassword,
+      });
+      sharing.encryptionKey = aes.encrypt(sharingKey, code);
+      sharingRepository.findOneSharing.mockResolvedValue(sharing);
+    };
+
+    const givenNavigationToken = (payload: object) =>
+      (jwtUtils.verifyWithDefaultSecret as jest.Mock).mockReturnValue(payload);
+
+    const requestLinks = (
+      files: File[],
+      type = PublicDownloadType.File,
+      sharingCode = code,
+    ) =>
+      sharingService.getPublicDownloadLinks(v4(), sharingCode, {
+        type,
+        fileUuids: files.map(({ uuid }) => uuid),
+        token: 'token',
+      });
+
+    beforeEach(() => {
+      givenPublicSharing(sharedFolder);
+      givenNavigationToken({
+        sharedRootFolderId: sharedFolder.uuid,
+        folder: { uuid: subfolder.uuid },
+      });
+      usersUsecases.getUser.mockResolvedValue(owner);
+      fileRepository.findByUuids.mockResolvedValue([file]);
+      bridgeService.getDownloadLink.mockResolvedValue({
+        urls: ['url'],
+        index: 'index',
+      });
+      fileUsecases.getEncryptionKeyFromIndex.mockResolvedValue('file-key');
+    });
+
+    it('When a file of the browsed folder is requested, then its link and key are returned', async () => {
+      const links = await requestLinks([file]);
+
+      expect(links).toEqual([
+        {
+          fileUuid: file.uuid,
+          urls: ['url'],
+          index: 'index',
+          encryptionKey: 'file-key',
+        },
+      ]);
+      expect(bridgeService.getDownloadLink).toHaveBeenCalledWith(
+        owner,
+        file.bucket,
+        file.fileId,
+      );
+      expect(fileUsecases.getEncryptionKeyFromIndex).toHaveBeenCalledWith(
+        sharingKey,
+        file.bucket,
+        'index',
+        false,
+      );
+    });
+
+    it('When files outside the browsed folder, from another user or in the trash are requested, then they are left out', async () => {
+      const files = [
+        newFile({ owner, folder: sharedFolder }),
+        newFile({ owner: newUser(), folder: subfolder }),
+        newFile({
+          owner,
+          folder: subfolder,
+          attributes: { status: FileStatus.TRASHED },
+        }),
+      ];
+      fileRepository.findByUuids.mockResolvedValue(files);
+
+      const links = await requestLinks(files);
+
+      expect(links).toEqual([]);
+      expect(bridgeService.getDownloadLink).not.toHaveBeenCalled();
+    });
+
+    it('When the link shares a single file, then only that file can be downloaded', async () => {
+      const anotherFile = newFile({ owner, folder: subfolder });
+      givenPublicSharing(file);
+      fileRepository.findByUuids.mockResolvedValue([file, anotherFile]);
+
+      const links = await requestLinks([file, anotherFile]);
+
+      expect(links.map(({ fileUuid }) => fileUuid)).toEqual([file.uuid]);
+    });
+
+    it('When a file is not in the network, then it is left out', async () => {
+      bridgeService.getDownloadLink.mockResolvedValue(null);
+
+      const links = await requestLinks([file]);
+
+      expect(links).toEqual([]);
+    });
+
+    it('When a file is empty, then it is returned without urls', async () => {
+      const emptyFile = newFile({
+        owner,
+        folder: subfolder,
+        attributes: { size: BigInt(0) },
+      });
+      fileRepository.findByUuids.mockResolvedValue([emptyFile]);
+
+      const links = await requestLinks([emptyFile]);
+
+      expect(links).toEqual([
+        {
+          fileUuid: emptyFile.uuid,
+          urls: [],
+          index: null,
+          encryptionKey: null,
+        },
+      ]);
+    });
+
+    it('When thumbnails are requested, then the links point to the thumbnails', async () => {
+      thumbnailRepository.findByFileUuids.mockResolvedValue([
+        {
+          fileUuid: file.uuid,
+          bucketId: 'thumbnail-bucket',
+          bucketFile: 'thumbnail-id',
+        } as Thumbnail,
+      ]);
+
+      const links = await requestLinks([file], PublicDownloadType.Thumbnail);
+
+      expect(links).toMatchObject([{ fileUuid: file.uuid, urls: ['url'] }]);
+      expect(bridgeService.getDownloadLink).toHaveBeenCalledWith(
+        owner,
+        'thumbnail-bucket',
+        'thumbnail-id',
+      );
+    });
+
+    it('When the item is not publicly shared, then it is not found', async () => {
+      sharingRepository.findOneSharing.mockResolvedValue(null);
+
+      await expect(requestLinks([file])).rejects.toThrow(NotFoundException);
+      expect(sharingRepository.findOneSharing).toHaveBeenCalledWith(
+        expect.objectContaining({ type: SharingType.Public }),
+      );
+    });
+
+    it('When the sharing is protected and there is no access token, then access is denied', async () => {
+      givenPublicSharing(sharedFolder, 'encrypted-password');
+
+      await expect(requestLinks([file])).rejects.toThrow(
+        SharingAccessTokenInvalidException,
+      );
+    });
+
+    it('When the sharing code is wrong, then access is denied', async () => {
+      await expect(
+        requestLinks([file], PublicDownloadType.File, 'wrong-code'),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('When the navigation token is missing or expired, then access is denied', async () => {
+      (jwtUtils.verifyWithDefaultSecret as jest.Mock).mockImplementationOnce(
+        () => {
+          throw new Error('jwt expired');
+        },
+      );
+
+      await expect(requestLinks([file])).rejects.toThrow(
+        SharingNavigationTokenInvalidException,
+      );
+    });
+
+    it.each([
+      ['belongs to another sharing', { sharedRootFolderId: v4(), folder: {} }],
+      ['is of another kind', { uuid: v4() }],
+      ['has no folder', { sharedRootFolderId: sharedFolder.uuid }],
+    ])(
+      'When the navigation token %s, then access is denied',
+      async (_reason, payload) => {
+        givenNavigationToken(payload);
+
+        await expect(requestLinks([file])).rejects.toThrow(
+          SharingNavigationTokenInvalidException,
+        );
+      },
+    );
   });
 });

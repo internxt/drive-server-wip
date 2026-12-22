@@ -59,6 +59,12 @@ import { aes } from '@internxt/lib';
 import { BridgeService } from '../../externals/bridge/bridge.service';
 import { SharingNotFoundException } from './exception/sharing-not-found.exception';
 import { SharingAccessTokenInvalidException } from './exception/sharing-access-token-invalid.exception';
+import { SharingNavigationTokenInvalidException } from './exception/sharing-navigation-token-invalid.exception';
+import {
+  type GetPublicDownloadLinksDto,
+  PublicDownloadType,
+} from './dto/get-public-download-links.dto';
+import { type PublicDownloadLinkDto } from './dto/response/public-download-links.dto';
 import { type Workspace } from '../workspaces/domains/workspaces.domain';
 import { type WorkspaceTeamAttributes } from '../workspaces/attributes/workspace-team.attributes';
 import { type ItemSharingInfoDto } from './dto/response/get-item-sharing-info.dto';
@@ -67,6 +73,7 @@ import {
   type GetFoldersInSharedFolderResponseDto,
 } from './dto/response/get-folders-in-shared-folder.dto';
 import { SequelizeFileRepository } from '../file/file.repository';
+import { SequelizeThumbnailRepository } from '../thumbnail/thumbnail.repository';
 
 class UserAlreadyHasRole extends BadRequestException {
   constructor() {
@@ -169,6 +176,7 @@ export class SharingService {
     private readonly usersUsecases: UserUseCases,
     private readonly configService: ConfigService,
     private readonly bridgeService: BridgeService,
+    private readonly thumbnailRepository: SequelizeThumbnailRepository,
   ) {}
 
   findSharingBy(where: Partial<Sharing>): Promise<Sharing | null> {
@@ -593,6 +601,129 @@ export class SharingService {
     return { ...meta, items, encryptionKey: null };
   }
 
+  async getPublicDownloadLinks(
+    sharingId: Sharing['id'],
+    code: string,
+    { type, fileUuids, token }: GetPublicDownloadLinksDto,
+    accessToken?: string,
+  ): Promise<PublicDownloadLinkDto[]> {
+    const sharing = await this.sharingRepository.findOneSharing({
+      id: sharingId,
+      type: SharingType.Public,
+    });
+
+    if (!sharing) {
+      throw new NotFoundException();
+    }
+
+    this.assertPublicFolderAccessIsGranted(sharing, accessToken);
+
+    const sharingKey = this.decryptSharingKey(sharing, code);
+    const owner = await this.usersUsecases.getUser(sharing.ownerId);
+    const files = await this.findDownloadableFiles(
+      sharing,
+      owner,
+      fileUuids,
+      token,
+    );
+
+    const objects =
+      type === PublicDownloadType.Thumbnail
+        ? await this.findThumbnailObjects(files)
+        : files.map((file) => ({
+            fileUuid: file.uuid,
+            bucket: file.bucket,
+            fileId: file.isEmpty() ? null : file.fileId,
+          }));
+
+    const links = await Promise.all(
+      objects.map(async ({ fileUuid, bucket, fileId }) => {
+        if (!fileId) {
+          return { fileUuid, urls: [], index: null, encryptionKey: null };
+        }
+
+        const link = await this.bridgeService.getDownloadLink(
+          owner,
+          bucket,
+          fileId,
+        );
+
+        return (
+          link && {
+            fileUuid,
+            ...link,
+            encryptionKey: await this.fileUsecases.getEncryptionKeyFromIndex(
+              sharingKey,
+              bucket,
+              link.index,
+              sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
+            ),
+          }
+        );
+      }),
+    );
+
+    return links.filter(Boolean);
+  }
+
+  private decryptSharingKey(sharing: Sharing, code: string): string {
+    try {
+      return aes.decrypt(sharing.encryptionKey, code);
+    } catch {
+      throw new ForbiddenException();
+    }
+  }
+
+  private async findDownloadableFiles(
+    sharing: Sharing,
+    owner: User,
+    fileUuids: File['uuid'][],
+    navigationToken?: string,
+  ): Promise<File[]> {
+    let isShared = (file: File) => file.uuid === sharing.itemId;
+
+    if (sharing.itemType === SharingItemType.Folder) {
+      const { sharedRootFolderId, folder } =
+        this.verifyPublicFolderNavigation(navigationToken);
+
+      if (sharedRootFolderId !== sharing.itemId || !folder?.uuid) {
+        throw new SharingNavigationTokenInvalidException();
+      }
+
+      isShared = (file) => file.folderUuid === folder.uuid;
+    }
+
+    // Filtering by folder in the query makes Postgres read the whole folder
+    const files: File[] = await this.fileRepository.findByUuids(fileUuids);
+
+    return files.filter(
+      (file) =>
+        isShared(file) &&
+        file.userId === owner.id &&
+        file.status === FileStatus.EXISTS,
+    );
+  }
+
+  private async findThumbnailObjects(files: File[]) {
+    const thumbnails = await this.thumbnailRepository.findByFileUuids(
+      files.map((file) => file.uuid),
+    );
+
+    return thumbnails.map(({ fileUuid, bucketId, bucketFile }) => ({
+      fileUuid,
+      bucket: bucketId,
+      fileId: bucketFile,
+    }));
+  }
+
+  private verifyPublicFolderNavigation(token: string): PublicFolderNavigation {
+    try {
+      return verifyWithDefaultSecret(token) as PublicFolderNavigation;
+    } catch {
+      throw new SharingNavigationTokenInvalidException();
+    }
+  }
+
   private async getAuthorizedPublicFolder(
     folderId: Folder['uuid'],
     navigationToken: string | null,
@@ -600,13 +731,7 @@ export class SharingService {
   ) {
     let navigation: PublicFolderNavigation | null = null;
     if (navigationToken) {
-      try {
-        navigation = verifyWithDefaultSecret(
-          navigationToken,
-        ) as PublicFolderNavigation;
-      } catch {
-        throw new ForbiddenException('Invalid token');
-      }
+      navigation = this.verifyPublicFolderNavigation(navigationToken);
     }
 
     const sharing = await this.sharingRepository.findOneSharing({

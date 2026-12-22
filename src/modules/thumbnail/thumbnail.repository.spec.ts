@@ -4,6 +4,7 @@ import { SequelizeThumbnailRepository } from './thumbnail.repository';
 import { ThumbnailModel } from './thumbnail.model';
 import { createMock } from '@golevelup/ts-jest';
 import { v4 } from 'uuid';
+import { Op } from 'sequelize';
 
 describe('SequelizeThumbnailRepository', () => {
   let repository: SequelizeThumbnailRepository;
@@ -134,6 +135,23 @@ describe('SequelizeThumbnailRepository', () => {
       await repository.deleteBy(where);
 
       expect(thumbnailModel.destroy).toHaveBeenCalledWith({ where });
+    });
+  });
+
+  describe('findByFileUuids', () => {
+    it('When several files are given, then their thumbnails are found in one query', async () => {
+      const fileUuids = [v4(), v4()];
+      jest
+        .spyOn(thumbnailModel, 'findAll')
+        .mockResolvedValue(fileUuids.map((fileUuid) => ({ fileUuid })) as any);
+
+      const result = await repository.findByFileUuids(fileUuids);
+
+      expect(result.map(({ fileUuid }) => fileUuid)).toEqual(fileUuids);
+      expect(thumbnailModel.findAll).toHaveBeenCalledTimes(1);
+      expect(thumbnailModel.findAll).toHaveBeenCalledWith({
+        where: { fileUuid: { [Op.in]: fileUuids } },
+      });
     });
   });
 });
