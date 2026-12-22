@@ -1158,6 +1158,7 @@ describe('SharingController', () => {
           fileUuid: 'file-uuid',
           urls: ['url'],
           index: 'i',
+          hmac: 'h',
           encryptionKey: 'k',
         },
       ];

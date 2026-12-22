@@ -668,7 +668,13 @@ export class SharingService {
     const links = await Promise.all(
       networkFiles.map(async ({ fileUuid, bucket, networkFileId }) => {
         if (!networkFileId) {
-          return { fileUuid, urls: [], index: null, encryptionKey: null };
+          return {
+            fileUuid,
+            urls: [],
+            index: null,
+            hmac: null,
+            encryptionKey: null,
+          };
         }
 
         const downloadSource = await this.bridgeService.getDownloadSource(

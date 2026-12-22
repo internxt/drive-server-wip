@@ -13,6 +13,13 @@ export class PublicDownloadLinkDto {
   @ApiProperty({ nullable: true, type: String })
   index: string | null;
 
+  @ApiProperty({
+    description: 'HMAC-SHA512 to check the integrity of the content, if known',
+    nullable: true,
+    type: String,
+  })
+  hmac: string | null;
+
   @ApiProperty({ nullable: true, type: String })
   encryptionKey: string | null;
 }

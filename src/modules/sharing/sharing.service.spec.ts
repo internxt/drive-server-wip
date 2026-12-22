@@ -4158,6 +4158,7 @@ describe('Sharing Use Cases', () => {
       bridgeService.getDownloadSource.mockResolvedValue({
         urls: ['url'],
         index: 'index',
+        hmac: 'hmac',
       });
       fileUsecases.getEncryptionKeyFromIndex.mockResolvedValue('file-key');
     });
@@ -4170,6 +4171,7 @@ describe('Sharing Use Cases', () => {
           fileUuid: file.uuid,
           urls: ['url'],
           index: 'index',
+          hmac: 'hmac',
           encryptionKey: 'file-key',
         },
       ]);
@@ -4238,6 +4240,7 @@ describe('Sharing Use Cases', () => {
           fileUuid: emptyFile.uuid,
           urls: [],
           index: null,
+          hmac: null,
           encryptionKey: null,
         },
       ]);

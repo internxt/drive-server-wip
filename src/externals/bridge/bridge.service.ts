@@ -81,7 +81,7 @@ export class BridgeService {
     owner: Pick<UserAttributes, 'bridgeUser' | 'userId'>,
     bucketId: FileAttributes['bucket'],
     fileId: FileAttributes['fileId'],
-  ): Promise<{ urls: string[]; index: string } | null> {
+  ): Promise<{ urls: string[]; index: string; hmac: string | null } | null> {
     const fileUrl = `${this.networkUrl}/buckets/${bucketId}/files/${fileId}`;
     const params = {
       headers: {
@@ -98,12 +98,12 @@ export class BridgeService {
       let parts: { index: number; url: string }[] = file.shards;
 
       if (!parts) {
-        // Old files (v1) do not include their parts
+        // Old files (v1) do not include their parts. Parity ones are not content
         const response = await this.httpClient.get(
           `${fileUrl}?skip=0&limit=${MAX_OLD_FILE_PARTS}`,
           params,
         );
-        parts = response.data;
+        parts = response.data.filter(({ parity }) => !parity);
       }
 
       if (parts.length === 0 || parts.some(({ url }) => !url)) {
@@ -112,7 +112,11 @@ export class BridgeService {
 
       parts.sort((a, b) => a.index - b.index);
 
-      return { urls: parts.map(({ url }) => url), index: file.index };
+      return {
+        urls: parts.map(({ url }) => url),
+        index: file.index,
+        hmac: file.shards ? (file.hmac?.value ?? null) : null,
+      };
     } catch (error) {
       Logger.warn(
         {
