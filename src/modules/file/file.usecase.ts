@@ -1069,6 +1069,7 @@ export class FileUseCases {
     network: Environment,
     isNewVersion: boolean,
   ): Promise<string> {
+    // It is the bucket key in inxt-v3 sharings, and the mnemonic in the rest
     const sharingKey = aes.decrypt(encryptedMnemonic, code);
     const { index } = await network.getFileInfo(file.bucket, file.fileId);
 
