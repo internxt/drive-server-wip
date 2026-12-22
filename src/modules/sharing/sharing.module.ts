@@ -43,7 +43,11 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
     HttpClientModule,
   ],
   controllers: [SharingController],
-  providers: [SharingService, SequelizeSharingRepository, CaptchaService],
+  providers: [
+    SharingService,
+    SequelizeSharingRepository,
+    CaptchaService,
+  ],
   exports: [SharingService, SequelizeSharingRepository, SequelizeModule],
 })
 export class SharingModule {}

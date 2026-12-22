@@ -4,7 +4,6 @@ import { SequelizeThumbnailRepository } from './thumbnail.repository';
 import { ThumbnailModel } from './thumbnail.model';
 import { createMock } from '@golevelup/ts-jest';
 import { v4 } from 'uuid';
-import { Op } from 'sequelize';
 
 describe('SequelizeThumbnailRepository', () => {
   let repository: SequelizeThumbnailRepository;
@@ -150,7 +149,7 @@ describe('SequelizeThumbnailRepository', () => {
       expect(result.map(({ fileUuid }) => fileUuid)).toEqual(fileUuids);
       expect(thumbnailModel.findAll).toHaveBeenCalledTimes(1);
       expect(thumbnailModel.findAll).toHaveBeenCalledWith({
-        where: { fileUuid: { [Op.in]: fileUuids } },
+        where: { fileUuid: fileUuids },
       });
     });
   });

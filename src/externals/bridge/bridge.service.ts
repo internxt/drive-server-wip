@@ -15,8 +15,6 @@ import { BridgeUserEmailAlreadyInUseException } from './exception/bridge-user-em
 const NETWORK_TOKEN_AUDIENCE = 'bridge-network';
 const MAX_OLD_FILE_PARTS = 10000;
 
-type FilePart = { index: number; url: string };
-
 function signToken(duration: string, secret: string, isDevelopment?: boolean) {
   return signWithExpiry({}, Buffer.from(secret, 'base64').toString('utf8'), {
     algorithm: 'RS256',
@@ -79,7 +77,7 @@ export class BridgeService {
     });
   }
 
-  async getDownloadLink(
+  async getDownloadSource(
     owner: Pick<UserAttributes, 'bridgeUser' | 'userId'>,
     bucketId: FileAttributes['bucket'],
     fileId: FileAttributes['fileId'],
@@ -93,11 +91,11 @@ export class BridgeService {
     };
 
     try {
-      const { data: info } = await this.httpClient.get(
+      const { data: file } = await this.httpClient.get(
         `${fileUrl}/info`,
         params,
       );
-      let parts: FilePart[] = info.shards;
+      let parts: { index: number; url: string }[] = file.shards;
 
       if (!parts) {
         // Old files (v1) do not include their parts
@@ -112,11 +110,9 @@ export class BridgeService {
         throw new Error('Missing file parts');
       }
 
-      const urls = [...parts]
-        .sort((a, b) => a.index - b.index)
-        .map(({ url }) => url);
+      parts.sort((a, b) => a.index - b.index);
 
-      return { urls, index: info.index };
+      return { urls: parts.map(({ url }) => url), index: file.index };
     } catch (error) {
       Logger.warn(
         {
@@ -125,7 +121,7 @@ export class BridgeService {
           status: error.response?.status,
           error: error.message,
         },
-        '[BRIDGE_SERVICE/DOWNLOAD_LINK]: File without download link',
+        '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File can not be downloaded',
       );
       return null;
     }

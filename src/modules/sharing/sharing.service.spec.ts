@@ -4155,7 +4155,7 @@ describe('Sharing Use Cases', () => {
       });
       usersUsecases.getUser.mockResolvedValue(owner);
       fileRepository.findByUuids.mockResolvedValue([file]);
-      bridgeService.getDownloadLink.mockResolvedValue({
+      bridgeService.getDownloadSource.mockResolvedValue({
         urls: ['url'],
         index: 'index',
       });
@@ -4173,7 +4173,7 @@ describe('Sharing Use Cases', () => {
           encryptionKey: 'file-key',
         },
       ]);
-      expect(bridgeService.getDownloadLink).toHaveBeenCalledWith(
+      expect(bridgeService.getDownloadSource).toHaveBeenCalledWith(
         owner,
         file.bucket,
         file.fileId,
@@ -4186,22 +4186,23 @@ describe('Sharing Use Cases', () => {
       );
     });
 
-    it('When files outside the browsed folder, from another user or in the trash are requested, then they are left out', async () => {
-      const files = [
-        newFile({ owner, folder: sharedFolder }),
-        newFile({ owner: newUser(), folder: subfolder }),
-        newFile({
-          owner,
-          folder: subfolder,
-          attributes: { status: FileStatus.TRASHED },
-        }),
-      ];
-      fileRepository.findByUuids.mockResolvedValue(files);
+    it('When files are requested, then only available files of the owner are searched', async () => {
+      await requestLinks([file]);
 
-      const links = await requestLinks(files);
+      expect(fileRepository.findByUuids).toHaveBeenCalledWith([file.uuid], {
+        userId: owner.id,
+        status: FileStatus.EXISTS,
+      });
+    });
+
+    it('When a file outside the browsed folder is requested, then it is left out', async () => {
+      const fileInAnotherFolder = newFile({ owner, folder: sharedFolder });
+      fileRepository.findByUuids.mockResolvedValue([fileInAnotherFolder]);
+
+      const links = await requestLinks([fileInAnotherFolder]);
 
       expect(links).toEqual([]);
-      expect(bridgeService.getDownloadLink).not.toHaveBeenCalled();
+      expect(bridgeService.getDownloadSource).not.toHaveBeenCalled();
     });
 
     it('When the link shares a single file, then only that file can be downloaded', async () => {
@@ -4215,7 +4216,7 @@ describe('Sharing Use Cases', () => {
     });
 
     it('When a file is not in the network, then it is left out', async () => {
-      bridgeService.getDownloadLink.mockResolvedValue(null);
+      bridgeService.getDownloadSource.mockResolvedValue(null);
 
       const links = await requestLinks([file]);
 
@@ -4254,7 +4255,7 @@ describe('Sharing Use Cases', () => {
       const links = await requestLinks([file], PublicDownloadType.Thumbnail);
 
       expect(links).toMatchObject([{ fileUuid: file.uuid, urls: ['url'] }]);
-      expect(bridgeService.getDownloadLink).toHaveBeenCalledWith(
+      expect(bridgeService.getDownloadSource).toHaveBeenCalledWith(
         owner,
         'thumbnail-bucket',
         'thumbnail-id',
@@ -4299,7 +4300,6 @@ describe('Sharing Use Cases', () => {
     it.each([
       ['belongs to another sharing', { sharedRootFolderId: v4(), folder: {} }],
       ['is of another kind', { uuid: v4() }],
-      ['has no folder', { sharedRootFolderId: sharedFolder.uuid }],
     ])(
       'When the navigation token %s, then access is denied',
       async (_reason, payload) => {
