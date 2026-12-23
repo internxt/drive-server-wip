@@ -33,4 +33,10 @@ export class SequelizeAttemptChangeEmailRepository {
       { where: { id }, transaction: t },
     );
   }
+
+  async deleteByUserUuid(
+    userUuid: AttemptChangeEmailModel['userUuid'],
+  ): Promise<void> {
+    await this.model.destroy({ where: { userUuid } });
+  }
 }

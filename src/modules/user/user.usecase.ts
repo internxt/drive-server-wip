@@ -2119,6 +2119,7 @@ export class UserUseCases {
           sharedWith: user.uuid,
         }),
         await this.userRepository.deleteUserNotificationTokens(user.uuid),
+        await this.attemptChangeEmailRepository.deleteByUserUuid(user.uuid),
         await this.keyServerRepository.deleteByUserId(user.id),
         await this.appSumoUseCases.deleteByUserId(user.id),
         await this.backupUseCases.deleteUserBackups(user.id),
