@@ -67,6 +67,7 @@ import {
 } from './dto/get-public-download-links.dto';
 import {
   PublicDownloadErrorCode,
+  type PublicDownloadLinkDto,
   type PublicDownloadLinksResponseDto,
 } from './dto/response/public-download-links.dto';
 import { type Workspace } from '../workspaces/domains/workspaces.domain';
@@ -163,6 +164,12 @@ type PublicFolderNavigation = {
   parentFolderId: Folder['uuid'] | null;
   folder: Pick<Folder, 'uuid' | 'id'>;
   owner: Pick<User, 'id' | 'uuid'>;
+};
+
+type PublicNetworkFile = {
+  fileUuid: File['uuid'];
+  bucket: string;
+  networkFileId: string | null;
 };
 
 const sha256 = (value: string): Buffer =>
@@ -652,6 +659,78 @@ export class SharingService {
 
     const owner = await this.usersUsecases.getUser(sharing.ownerId);
 
+    const networkFiles = await this.findPublicNetworkFiles(
+      fileUuids,
+      type,
+      owner,
+      sharing,
+      navigation,
+    );
+
+    const results = await Promise.allSettled(
+      networkFiles.map((networkFile) =>
+        this.getPublicDownloadLink(networkFile, owner, sharing, sharingKey),
+      ),
+    );
+
+    const links = results.flatMap((result) =>
+      result.status === 'fulfilled' && result.value ? [result.value] : [],
+    );
+    const failures = results.flatMap((result, index) =>
+      result.status === 'rejected'
+        ? [
+            {
+              ...networkFiles[index],
+              isTemporary: BridgeService.isTemporaryError(result.reason),
+              status: result.reason.response?.status,
+              error: result.reason.message,
+            },
+          ]
+        : [],
+    );
+
+    if (failures.length > 0) {
+      this.logger.error(
+        { sharingId, type, failures },
+        '[SHARING/PUBLIC_DOWNLOAD_LINKS]: Some links could not be generated',
+      );
+    }
+
+    const linkedUuids = links.map(({ fileUuid }) => fileUuid);
+    const retryableUuids = failures
+      .filter(({ isTemporary }) => isTemporary)
+      .map(({ fileUuid }) => fileUuid);
+
+    const failed = [...new Set(fileUuids)]
+      .filter((fileUuid) => !linkedUuids.includes(fileUuid))
+      .map((fileUuid) => ({
+        fileUuid,
+        errorCode: retryableUuids.includes(fileUuid)
+          ? PublicDownloadErrorCode.FileTemporarilyUnavailable
+          : PublicDownloadErrorCode.FileNotAvailable,
+      }));
+
+    const isNetworkDown =
+      links.length === 0 &&
+      failed.every(
+        ({ errorCode }) =>
+          errorCode === PublicDownloadErrorCode.FileTemporarilyUnavailable,
+      );
+
+    if (isNetworkDown) {
+      throw new InternalServerErrorException();
+    }
+
+    return { links, failed };
+  }
+
+  private async findPublicNetworkFiles(
+    fileUuids: File['uuid'][],
+    type: PublicDownloadType,
+    owner: User,
+    sharing: Sharing,
+    navigation: PublicFolderNavigation | null,
+  ): Promise<PublicNetworkFile[]> {
     const availableFiles: File[] = await this.fileRepository.findByUuids(
       fileUuids,
       { userId: owner.id, status: FileStatus.EXISTS },
@@ -664,111 +743,59 @@ export class SharingService {
         : file.uuid === sharing.itemId,
     );
 
-    let networkFiles = sharedFiles.map((file) => ({
-      fileUuid: file.uuid,
-      bucket: file.bucket,
-      networkFileId: file.isEmpty() ? null : file.fileId,
-    }));
-
     if (type === PublicDownloadType.Thumbnail) {
       const thumbnails = await this.thumbnailRepository.findByFileUuids(
         sharedFiles.map((file) => file.uuid),
       );
-      networkFiles = thumbnails.map((thumbnail) => ({
+
+      return thumbnails.map((thumbnail) => ({
         fileUuid: thumbnail.fileUuid,
         bucket: thumbnail.bucketId,
         networkFileId: thumbnail.bucketFile,
       }));
     }
 
-    const failures: {
-      fileUuid: File['uuid'];
-      bucket: string;
-      networkFileId: string;
-      isTemporary: boolean;
-      status?: number;
-      error: string;
-    }[] = [];
+    return sharedFiles.map((file) => ({
+      fileUuid: file.uuid,
+      bucket: file.bucket,
+      networkFileId: file.isEmpty() ? null : file.fileId,
+    }));
+  }
 
-    const results = await Promise.all(
-      networkFiles.map(async ({ fileUuid, bucket, networkFileId }) => {
-        if (!networkFileId) {
-          return {
-            fileUuid,
-            urls: [],
-            index: null,
-            hmac: null,
-            encryptionKey: null,
-          };
-        }
-
-        try {
-          const downloadSource = await this.bridgeService.getDownloadSource(
-            owner,
-            bucket,
-            networkFileId,
-          );
-
-          if (!downloadSource) {
-            return null;
-          }
-
-          const encryptionKey =
-            await this.fileUsecases.getEncryptionKeyFromIndex(
-              sharingKey,
-              bucket,
-              downloadSource.index,
-              sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
-            );
-
-          return { fileUuid, ...downloadSource, encryptionKey };
-        } catch (error) {
-          failures.push({
-            fileUuid,
-            bucket,
-            networkFileId,
-            isTemporary: BridgeService.isTemporaryError(error),
-            status: error.response?.status,
-            error: error.message,
-          });
-          return null;
-        }
-      }),
-    );
-
-    if (failures.length > 0) {
-      this.logger.error(
-        { sharingId, type, failures },
-        '[SHARING/PUBLIC_DOWNLOAD_LINKS]: Some links could not be generated',
-      );
-    }
-
-    const links = results.filter((link) => link !== null);
-    const linkedUuids = new Set(links.map(({ fileUuid }) => fileUuid));
-    const temporarilyUnavailable = new Set(
-      failures
-        .filter(({ isTemporary }) => isTemporary)
-        .map(({ fileUuid }) => fileUuid),
-    );
-    const requestedUuids = new Set(fileUuids);
-
-    if (
-      links.length === 0 &&
-      temporarilyUnavailable.size === requestedUuids.size
-    ) {
-      throw new InternalServerErrorException();
-    }
-
-    const failed = [...requestedUuids]
-      .filter((fileUuid) => !linkedUuids.has(fileUuid))
-      .map((fileUuid) => ({
+  private async getPublicDownloadLink(
+    { fileUuid, bucket, networkFileId }: PublicNetworkFile,
+    owner: User,
+    sharing: Sharing,
+    sharingKey: string,
+  ): Promise<PublicDownloadLinkDto | null> {
+    if (!networkFileId) {
+      return {
         fileUuid,
-        errorCode: temporarilyUnavailable.has(fileUuid)
-          ? PublicDownloadErrorCode.FileTemporarilyUnavailable
-          : PublicDownloadErrorCode.FileNotAvailable,
-      }));
+        urls: [],
+        index: null,
+        hmac: null,
+        encryptionKey: null,
+      };
+    }
 
-    return { links, failed };
+    const downloadSource = await this.bridgeService.getDownloadSource(
+      owner,
+      bucket,
+      networkFileId,
+    );
+
+    if (!downloadSource) {
+      return null;
+    }
+
+    const encryptionKey = await this.fileUsecases.getEncryptionKeyFromIndex(
+      sharingKey,
+      bucket,
+      downloadSource.index,
+      sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
+    );
+
+    return { fileUuid, ...downloadSource, encryptionKey };
   }
 
   private verifyNavigationToken(token: string): PublicFolderNavigation {
