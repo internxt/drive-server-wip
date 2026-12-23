@@ -21,6 +21,7 @@ import { type SetSharingPasswordDto } from './dto/set-sharing-password.dto';
 import { type CreateSharingDto } from './dto/create-sharing.dto';
 import { type User } from '../user/user.domain';
 import { type File } from '../file/file.domain';
+import { PublicDownloadType } from './dto/get-public-download-links.dto';
 import { type Folder } from '../folder/folder.domain';
 
 jest.mock('../../config/configuration');
@@ -58,7 +59,6 @@ describe('SharingController', () => {
         updatedAt: new Date(),
         type: SharingType.Public,
         item: file,
-        itemToken: 'token',
         accessToken: null,
       };
 
@@ -101,7 +101,6 @@ describe('SharingController', () => {
         updatedAt: new Date(),
         type: SharingType.Public,
         item: file,
-        itemToken: 'token',
         accessToken: null,
       };
 
@@ -1141,6 +1140,50 @@ describe('SharingController', () => {
         user.uuid,
         user,
       );
+    });
+  });
+
+  describe('Public download links', () => {
+    const body = {
+      type: PublicDownloadType.File,
+      fileUuids: ['file-uuid'],
+      token: 'token',
+    };
+
+    it('When a visitor requests links, then they are returned', async () => {
+      const links = [
+        {
+          fileUuid: 'file-uuid',
+          urls: ['url'],
+          index: 'i',
+          hmac: 'h',
+          encryptionKey: 'k',
+        },
+      ];
+      jest
+        .spyOn(sharingService, 'getPublicDownloadLinks')
+        .mockResolvedValue({ links, failed: ['failed-uuid'] });
+
+      const result = await controller.getPublicDownloadLinks(
+        sharing.id,
+        body,
+        'code',
+        'access-token',
+      );
+
+      expect(result).toEqual({ links, failed: ['failed-uuid'] });
+      expect(sharingService.getPublicDownloadLinks).toHaveBeenCalledWith(
+        sharing.id,
+        'code',
+        body,
+        'access-token',
+      );
+    });
+
+    it('When the sharing code is missing, then the request is rejected', async () => {
+      await expect(
+        controller.getPublicDownloadLinks(sharing.id, body),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

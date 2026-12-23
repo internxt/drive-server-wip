@@ -221,4 +221,89 @@ describe('Bridge Service', () => {
       expect(payload.exp - payload.iat).toBe(60);
     });
   });
+
+  describe('download source', () => {
+    const fileUrl = 'https://bridge.test/buckets/bucket/files/file-id';
+
+    const givenBridgeReturns = (...bodies: object[]) => {
+      const get = jest.spyOn(httpClient, 'get');
+      bodies.forEach((data) =>
+        get.mockResolvedValueOnce({ data } as AxiosResponse),
+      );
+      return get;
+    };
+
+    const getSource = () =>
+      service.getDownloadSource(mockedUser, 'bucket', 'file-id');
+
+    beforeEach(() => {
+      jest.spyOn(configService, 'get').mockReturnValue('https://bridge.test');
+    });
+
+    it('When the file exists, then its url, index and hmac are returned using the owner credentials', async () => {
+      const get = givenBridgeReturns({
+        index: 'index',
+        hmac: { type: 'sha512', value: 'hmac' },
+        shards: [{ index: 0, url: 'url' }],
+      });
+
+      const source = await getSource();
+
+      expect(source).toEqual({ urls: ['url'], index: 'index', hmac: 'hmac' });
+      expect(get).toHaveBeenCalledTimes(1);
+      expect(get).toHaveBeenCalledWith(`${fileUrl}/info`, {
+        headers: expect.objectContaining({
+          Authorization: expect.stringMatching(/^Basic /),
+        }),
+      });
+    });
+
+    it('When an old file is split in parts, then the urls of its content are returned in order', async () => {
+      const get = givenBridgeReturns({ index: 'index' }, [
+        { index: 2, url: 'parity', parity: true },
+        { index: 1, url: 'second', parity: false },
+        { index: 0, url: 'first', parity: false },
+      ]);
+
+      const source = await getSource();
+
+      expect(source).toEqual({
+        urls: ['first', 'second'],
+        index: 'index',
+        hmac: null,
+      });
+      expect(get).toHaveBeenLastCalledWith(
+        `${fileUrl}?skip=0&limit=10000`,
+        expect.anything(),
+      );
+    });
+
+    it('When a part of an old file is missing, then it fails', async () => {
+      givenBridgeReturns({ index: 'index' }, [
+        { index: 0, url: 'first' },
+        { index: 1 },
+      ]);
+
+      await expect(getSource()).rejects.toThrow('Missing file parts');
+    });
+
+    it('When the file is not in the network, then it can not be downloaded', async () => {
+      jest
+        .spyOn(httpClient, 'get')
+        .mockRejectedValueOnce({ response: { status: 404 } });
+
+      const source = await getSource();
+
+      expect(source).toBeNull();
+    });
+
+    it.each([
+      ['responds with an error', { response: { status: 500 } }],
+      ['does not respond', new Error('timeout')],
+    ])('When the network %s, then it fails', async (_reason, error) => {
+      jest.spyOn(httpClient, 'get').mockRejectedValueOnce(error);
+
+      await expect(getSource()).rejects.toBe(error);
+    });
+  });
 });

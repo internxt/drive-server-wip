@@ -1069,12 +1069,27 @@ export class FileUseCases {
     network: Environment,
     isNewVersion: boolean,
   ): Promise<string> {
-    const mnemonic = aes.decrypt(encryptedMnemonic, code);
+    // It is the bucket key in inxt-v3 sharings, and the mnemonic in the rest
+    const sharingKey = aes.decrypt(encryptedMnemonic, code);
     const { index } = await network.getFileInfo(file.bucket, file.fileId);
+
+    return this.getEncryptionKeyFromIndex(
+      sharingKey,
+      file.bucket,
+      index,
+      isNewVersion,
+    );
+  }
+
+  async getEncryptionKeyFromIndex(
+    sharingKey: string,
+    bucket: File['bucket'],
+    index: string,
+    isNewVersion: boolean,
+  ): Promise<string> {
     let encryptionKey;
     if (isNewVersion) {
-      //here mnemonic is actually bucketKey
-      const bucketKey = Buffer.from(mnemonic, 'hex').subarray(0, 32);
+      const bucketKey = Buffer.from(sharingKey, 'hex').subarray(0, 32);
       const result = Environment.utils.getFileDeterministicKey(
         bucketKey,
         Buffer.from(index, 'hex'),
@@ -1082,8 +1097,8 @@ export class FileUseCases {
       encryptionKey = result.subarray(0, 32);
     } else {
       encryptionKey = await Environment.utils.generateFileKey(
-        mnemonic,
-        file.bucket,
+        sharingKey,
+        bucket,
         Buffer.from(index, 'hex'),
       );
     }

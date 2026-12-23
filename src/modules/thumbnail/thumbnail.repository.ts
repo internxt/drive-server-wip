@@ -8,6 +8,7 @@ import { type ThumbnailAttributes } from './thumbnail.attributes';
 interface ThumbnailRepository {
   findById(id: Thumbnail['id']): Promise<Thumbnail | null>;
   findByFileUuid(fileUuid: FileAttributes['uuid']): Promise<Thumbnail | null>;
+  findByFileUuids(fileUuids: FileAttributes['uuid'][]): Promise<Thumbnail[]>;
   findAll(where?: Partial<ThumbnailAttributes>): Promise<Thumbnail[]>;
   create(thumbnail: Omit<ThumbnailAttributes, 'id'>): Promise<Thumbnail>;
   update(
@@ -37,6 +38,15 @@ export class SequelizeThumbnailRepository implements ThumbnailRepository {
       where: { file_uuid: fileUuid },
     });
     return thumbnail ? this.toDomain(thumbnail) : null;
+  }
+
+  async findByFileUuids(
+    fileUuids: FileAttributes['uuid'][],
+  ): Promise<Thumbnail[]> {
+    const thumbnails = await this.thumbnailModel.findAll({
+      where: { fileUuid: fileUuids },
+    });
+    return thumbnails.map(this.toDomain.bind(this));
   }
 
   async findAll(where?: Partial<ThumbnailAttributes>): Promise<Thumbnail[]> {
