@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
   forwardRef,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { v4, validate as validateUuid } from 'uuid';
@@ -64,7 +65,10 @@ import {
   type GetPublicDownloadLinksDto,
   PublicDownloadType,
 } from './dto/get-public-download-links.dto';
-import { type PublicDownloadLinkDto } from './dto/response/public-download-links.dto';
+import {
+  PublicDownloadErrorCode,
+  type PublicDownloadLinksResponseDto,
+} from './dto/response/public-download-links.dto';
 import { type Workspace } from '../workspaces/domains/workspaces.domain';
 import { type WorkspaceTeamAttributes } from '../workspaces/attributes/workspace-team.attributes';
 import { type ItemSharingInfoDto } from './dto/response/get-item-sharing-info.dto';
@@ -606,7 +610,7 @@ export class SharingService {
     code: string,
     { type, fileUuids, token: navigationToken }: GetPublicDownloadLinksDto,
     accessToken?: string,
-  ): Promise<PublicDownloadLinkDto[]> {
+  ): Promise<PublicDownloadLinksResponseDto> {
     const sharing = await this.sharingRepository.findOneSharing({
       id: sharingId,
       type: SharingType.Public,
@@ -675,7 +679,9 @@ export class SharingService {
       }));
     }
 
-    const links = await Promise.all(
+    const temporarilyUnavailable = new Set<File['uuid']>();
+
+    const results = await Promise.all(
       networkFiles.map(async ({ fileUuid, bucket, networkFileId }) => {
         if (!networkFileId) {
           return {
@@ -687,11 +693,12 @@ export class SharingService {
           };
         }
 
-        const downloadSource = await this.bridgeService.getDownloadSource(
-          owner,
-          bucket,
-          networkFileId,
-        );
+        const downloadSource = await this.bridgeService
+          .getDownloadSource(owner, bucket, networkFileId)
+          .catch(() => {
+            temporarilyUnavailable.add(fileUuid);
+            return null;
+          });
 
         if (!downloadSource) {
           return null;
@@ -708,7 +715,26 @@ export class SharingService {
       }),
     );
 
-    return links.filter((link) => link !== null);
+    const links = results.filter((link) => link !== null);
+    const requestedUuids = new Set(fileUuids);
+
+    if (
+      links.length === 0 &&
+      temporarilyUnavailable.size === requestedUuids.size
+    ) {
+      throw new InternalServerErrorException();
+    }
+
+    links.forEach(({ fileUuid }) => requestedUuids.delete(fileUuid));
+
+    const failed = [...requestedUuids].map((fileUuid) => ({
+      fileUuid,
+      errorCode: temporarilyUnavailable.has(fileUuid)
+        ? PublicDownloadErrorCode.FileTemporarilyUnavailable
+        : PublicDownloadErrorCode.FileNotAvailable,
+    }));
+
+    return { links, failed };
   }
 
   private verifyNavigationToken(token: string): PublicFolderNavigation {

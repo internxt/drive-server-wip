@@ -5,6 +5,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { v4 } from 'uuid';
 import { aes } from '@internxt/lib';
@@ -48,6 +49,7 @@ import {
 import { type Folder } from '../folder/folder.domain';
 import { type Thumbnail } from '../thumbnail/thumbnail.domain';
 import { PublicDownloadType } from './dto/get-public-download-links.dto';
+import { PublicDownloadErrorCode } from './dto/response/public-download-links.dto';
 import { SharingNavigationTokenInvalidException } from './exception/sharing-navigation-token-invalid.exception';
 import { SharingNotFoundException } from './exception/sharing-not-found.exception';
 import { SharingAccessTokenInvalidException } from './exception/sharing-access-token-invalid.exception';
@@ -4165,7 +4167,7 @@ describe('Sharing Use Cases', () => {
     });
 
     it('When a file of the browsed folder is requested, then its link and key are returned', async () => {
-      const links = await requestLinks([file]);
+      const { links } = await requestLinks([file]);
 
       expect(links).toEqual([
         {
@@ -4198,13 +4200,21 @@ describe('Sharing Use Cases', () => {
       });
     });
 
-    it('When a file outside the browsed folder is requested, then it is left out', async () => {
+    it('When a file outside the browsed folder is requested, then it is reported as not available', async () => {
       const fileInAnotherFolder = newFile({ owner, folder: sharedFolder });
       fileRepository.findByUuids.mockResolvedValue([fileInAnotherFolder]);
 
-      const links = await requestLinks([fileInAnotherFolder]);
+      const result = await requestLinks([fileInAnotherFolder]);
 
-      expect(links).toEqual([]);
+      expect(result).toEqual({
+        links: [],
+        failed: [
+          {
+            fileUuid: fileInAnotherFolder.uuid,
+            errorCode: PublicDownloadErrorCode.FileNotAvailable,
+          },
+        ],
+      });
       expect(bridgeService.getDownloadSource).not.toHaveBeenCalled();
     });
 
@@ -4213,7 +4223,7 @@ describe('Sharing Use Cases', () => {
       givenPublicSharing(file);
       fileRepository.findByUuids.mockResolvedValue([file, anotherFile]);
 
-      const links = await requestLinks([file, anotherFile]);
+      const { links } = await requestLinks([file, anotherFile]);
 
       expect(links.map(({ fileUuid }) => fileUuid)).toEqual([file.uuid]);
     });
@@ -4226,19 +4236,97 @@ describe('Sharing Use Cases', () => {
       expect(bridgeService.getDownloadSource).not.toHaveBeenCalled();
     });
 
-    it('When the network fails for a file, then the request fails', async () => {
-      const networkError = new Error('Network error');
-      bridgeService.getDownloadSource.mockRejectedValue(networkError);
+    it('When the network fails for all the files, then the request fails', async () => {
+      const anotherFile = newFile({ owner, folder: subfolder });
+      fileRepository.findByUuids.mockResolvedValue([file, anotherFile]);
+      bridgeService.getDownloadSource.mockRejectedValue(
+        new Error('Network error'),
+      );
 
-      await expect(requestLinks([file])).rejects.toThrow(networkError);
+      await expect(requestLinks([file, anotherFile])).rejects.toThrow(
+        InternalServerErrorException,
+      );
     });
 
-    it('When a file is not in the network, then it is left out', async () => {
+    it('When the network fails for some files, then the rest are returned and the failed ones can be retried', async () => {
+      const failingFile = newFile({ owner, folder: subfolder });
+      fileRepository.findByUuids.mockResolvedValue([failingFile, file]);
+      bridgeService.getDownloadSource.mockRejectedValueOnce(
+        new Error('Network error'),
+      );
+
+      const { links, failed } = await requestLinks([failingFile, file]);
+
+      expect(links.map(({ fileUuid }) => fileUuid)).toEqual([file.uuid]);
+      expect(failed).toEqual([
+        {
+          fileUuid: failingFile.uuid,
+          errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
+        },
+      ]);
+    });
+
+    it('When some files are not available and the network fails for the rest, then each one is reported with its reason', async () => {
+      const deletedFile = newFile({ owner, folder: subfolder });
+      fileRepository.findByUuids.mockResolvedValue([file]);
+      bridgeService.getDownloadSource.mockRejectedValue(
+        new Error('Network error'),
+      );
+
+      const result = await requestLinks([deletedFile, file]);
+
+      expect(result).toEqual({
+        links: [],
+        failed: [
+          {
+            fileUuid: deletedFile.uuid,
+            errorCode: PublicDownloadErrorCode.FileNotAvailable,
+          },
+          {
+            fileUuid: file.uuid,
+            errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
+          },
+        ],
+      });
+    });
+
+    it('When the key of a file can not be generated, then the request fails', async () => {
+      const keyError = new Error('Invalid key');
+      fileUsecases.getEncryptionKeyFromIndex.mockRejectedValue(keyError);
+
+      await expect(requestLinks([file])).rejects.toThrow(keyError);
+    });
+
+    it('When a file is not in the network, then it is reported as not available', async () => {
       bridgeService.getDownloadSource.mockResolvedValue(null);
 
-      const links = await requestLinks([file]);
+      const result = await requestLinks([file]);
 
-      expect(links).toEqual([]);
+      expect(result).toEqual({
+        links: [],
+        failed: [
+          {
+            fileUuid: file.uuid,
+            errorCode: PublicDownloadErrorCode.FileNotAvailable,
+          },
+        ],
+      });
+    });
+
+    it('When a file has no thumbnail, then it is reported as not available', async () => {
+      thumbnailRepository.findByFileUuids.mockResolvedValue([]);
+
+      const result = await requestLinks([file], PublicDownloadType.Thumbnail);
+
+      expect(result).toEqual({
+        links: [],
+        failed: [
+          {
+            fileUuid: file.uuid,
+            errorCode: PublicDownloadErrorCode.FileNotAvailable,
+          },
+        ],
+      });
     });
 
     it('When a file is empty, then it is returned without urls', async () => {
@@ -4249,7 +4337,7 @@ describe('Sharing Use Cases', () => {
       });
       fileRepository.findByUuids.mockResolvedValue([emptyFile]);
 
-      const links = await requestLinks([emptyFile]);
+      const { links } = await requestLinks([emptyFile]);
 
       expect(links).toEqual([
         {
@@ -4271,7 +4359,10 @@ describe('Sharing Use Cases', () => {
         } as Thumbnail,
       ]);
 
-      const links = await requestLinks([file], PublicDownloadType.Thumbnail);
+      const { links } = await requestLinks(
+        [file],
+        PublicDownloadType.Thumbnail,
+      );
 
       expect(links).toMatchObject([{ fileUuid: file.uuid, urls: ['url'] }]);
       expect(bridgeService.getDownloadSource).toHaveBeenCalledWith(

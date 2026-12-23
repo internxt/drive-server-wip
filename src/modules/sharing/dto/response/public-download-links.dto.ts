@@ -1,5 +1,10 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+export enum PublicDownloadErrorCode {
+  FileNotAvailable = 'FILE_NOT_AVAILABLE',
+  FileTemporarilyUnavailable = 'FILE_TEMPORARILY_UNAVAILABLE',
+}
+
 export class PublicDownloadLinkDto {
   @ApiProperty()
   fileUuid: string;
@@ -24,10 +29,27 @@ export class PublicDownloadLinkDto {
   encryptionKey: string | null;
 }
 
+export class FailedPublicDownloadDto {
+  @ApiProperty()
+  fileUuid: string;
+
+  @ApiProperty({
+    description: 'Only FILE_TEMPORARILY_UNAVAILABLE can be retried',
+    enum: PublicDownloadErrorCode,
+  })
+  errorCode: PublicDownloadErrorCode;
+}
+
 export class PublicDownloadLinksResponseDto {
   @ApiProperty({
-    description: 'Unavailable files are left out',
+    description: 'Links of the files that can be downloaded',
     type: [PublicDownloadLinkDto],
   })
   links: PublicDownloadLinkDto[];
+
+  @ApiProperty({
+    description: 'Requested files without a link, and the reason',
+    type: [FailedPublicDownloadDto],
+  })
+  failed: FailedPublicDownloadDto[];
 }

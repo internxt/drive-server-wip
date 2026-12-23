@@ -118,20 +118,21 @@ export class BridgeService {
         hmac: file.shards ? (file.hmac?.value ?? null) : null,
       };
     } catch (error) {
-      Logger.warn(
-        {
-          bucketId,
-          fileId,
-          status: error.response?.status,
-          error: error.message,
-        },
-        '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File can not be downloaded',
-      );
+      const details = {
+        bucketId,
+        fileId,
+        status: error.response?.status,
+        error: error.message,
+      };
+      const message =
+        '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File can not be downloaded';
 
       if (error.response?.status === HttpStatus.NOT_FOUND) {
+        Logger.warn(details, message);
         return null;
       }
 
+      Logger.error(details, message);
       throw error;
     }
   }

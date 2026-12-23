@@ -22,6 +22,7 @@ import { type CreateSharingDto } from './dto/create-sharing.dto';
 import { type User } from '../user/user.domain';
 import { type File } from '../file/file.domain';
 import { PublicDownloadType } from './dto/get-public-download-links.dto';
+import { PublicDownloadErrorCode } from './dto/response/public-download-links.dto';
 import { type Folder } from '../folder/folder.domain';
 
 jest.mock('../../config/configuration');
@@ -1162,9 +1163,15 @@ describe('SharingController', () => {
           encryptionKey: 'k',
         },
       ];
+      const failed = [
+        {
+          fileUuid: 'failed-uuid',
+          errorCode: PublicDownloadErrorCode.FileNotAvailable,
+        },
+      ];
       jest
         .spyOn(sharingService, 'getPublicDownloadLinks')
-        .mockResolvedValue(links);
+        .mockResolvedValue({ links, failed });
 
       const result = await controller.getPublicDownloadLinks(
         sharing.id,
@@ -1173,7 +1180,7 @@ describe('SharingController', () => {
         'access-token',
       );
 
-      expect(result).toEqual({ links });
+      expect(result).toEqual({ links, failed });
       expect(sharingService.getPublicDownloadLinks).toHaveBeenCalledWith(
         sharing.id,
         'code',
