@@ -791,10 +791,6 @@ export class SharingService {
     };
 
     return {
-      credentials: {
-        networkPass: owner.userId,
-        networkUser: owner.bridgeUser,
-      },
       token: generateTokenWithPlainSecret(
         nextNavigation,
         '1d',
