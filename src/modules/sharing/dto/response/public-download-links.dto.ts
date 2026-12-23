@@ -34,7 +34,8 @@ export class FailedPublicDownloadDto {
   fileUuid: string;
 
   @ApiProperty({
-    description: 'Only FILE_TEMPORARILY_UNAVAILABLE can be retried',
+    description:
+      'Only FILE_TEMPORARILY_UNAVAILABLE can be retried, a limited number of times. When requesting thumbnails, FILE_NOT_AVAILABLE refers to the thumbnail: the file may still be downloadable',
     enum: PublicDownloadErrorCode,
   })
   errorCode: PublicDownloadErrorCode;

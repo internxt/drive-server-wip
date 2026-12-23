@@ -6,7 +6,7 @@ import { type User } from '../../modules/user/user.domain';
 import { type UserAttributes } from '../../modules/user/user.attributes';
 import { CryptoService } from '../crypto/crypto.service';
 import { HttpClient } from '../http/http.service';
-import { AxiosError } from 'axios';
+import { AxiosError, isAxiosError } from 'axios';
 import { Environment } from '@internxt/inxt-js';
 import { BridgeUserNotFoundException } from './exception/bridge-user-not-found.exception';
 import { BridgeException } from './exception/bridge.exception';
@@ -41,6 +41,20 @@ export class BridgeService {
       default:
         throw new BridgeException('Error updating user email');
     }
+  }
+
+  static isTemporaryError(error: unknown): boolean {
+    if (!isAxiosError(error)) {
+      return false;
+    }
+
+    const status = error.response?.status;
+
+    return (
+      !status ||
+      status === HttpStatus.TOO_MANY_REQUESTS ||
+      status >= HttpStatus.INTERNAL_SERVER_ERROR
+    );
   }
 
   private authorizationHeaders(user: string, password: string | number) {
@@ -118,21 +132,14 @@ export class BridgeService {
         hmac: file.shards ? (file.hmac?.value ?? null) : null,
       };
     } catch (error) {
-      const details = {
-        bucketId,
-        fileId,
-        status: error.response?.status,
-        error: error.message,
-      };
-      const message =
-        '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File can not be downloaded';
-
       if (error.response?.status === HttpStatus.NOT_FOUND) {
-        Logger.warn(details, message);
+        Logger.warn(
+          { bucketId, fileId, error: error.message },
+          '[BRIDGE_SERVICE/DOWNLOAD_SOURCE]: File not found in the network',
+        );
         return null;
       }
 
-      Logger.error(details, message);
       throw error;
     }
   }

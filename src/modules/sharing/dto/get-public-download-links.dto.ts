@@ -1,4 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -30,6 +31,13 @@ export class GetPublicDownloadLinksDto {
     minItems: 1,
     maxItems: MAX_DOWNLOAD_LINKS_PER_REQUEST,
   })
+  @Transform(({ value }) =>
+    Array.isArray(value)
+      ? value.map((uuid) =>
+          typeof uuid === 'string' ? uuid.toLowerCase() : uuid,
+        )
+      : value,
+  )
   @ArrayMinSize(1)
   @ArrayMaxSize(MAX_DOWNLOAD_LINKS_PER_REQUEST)
   @IsUUID(undefined, { each: true })

@@ -7,7 +7,11 @@ import { CryptoService } from '../crypto/crypto.service';
 import { HttpClientModule } from '../http/http.module';
 import { HttpClient } from '../http/http.service';
 import { BridgeService } from './bridge.service';
-import { type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
+import {
+  AxiosError,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from 'axios';
 import { CryptoModule } from '../crypto/crypto.module';
 import { verify, type JwtPayload } from 'jsonwebtoken';
 import { generateKeyPairSync } from 'crypto';
@@ -304,6 +308,45 @@ describe('Bridge Service', () => {
       jest.spyOn(httpClient, 'get').mockRejectedValueOnce(error);
 
       await expect(getSource()).rejects.toBe(error);
+    });
+  });
+
+  describe('Temporary errors', () => {
+    const errorWithStatus = (status?: number) =>
+      new AxiosError(
+        'Network error',
+        undefined,
+        undefined,
+        undefined,
+        status ? ({ status } as AxiosResponse) : undefined,
+      );
+
+    it.each([undefined, 429, 500, 503])(
+      'When the network fails with status %s, then the error is temporary',
+      (status) => {
+        const isTemporary = BridgeService.isTemporaryError(
+          errorWithStatus(status),
+        );
+
+        expect(isTemporary).toBe(true);
+      },
+    );
+
+    it.each([400, 401, 403])(
+      'When the network rejects the request with status %s, then the error is not temporary',
+      (status) => {
+        const isTemporary = BridgeService.isTemporaryError(
+          errorWithStatus(status),
+        );
+
+        expect(isTemporary).toBe(false);
+      },
+    );
+
+    it('When the error does not come from the network, then it is not temporary', () => {
+      const isTemporary = BridgeService.isTemporaryError(new TypeError('bug'));
+
+      expect(isTemporary).toBe(false);
     });
   });
 });

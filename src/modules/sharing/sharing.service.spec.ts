@@ -5,9 +5,9 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
-  InternalServerErrorException,
 } from '@nestjs/common';
 import { v4 } from 'uuid';
+import { AxiosError, type AxiosResponse } from 'axios';
 import { aes } from '@internxt/lib';
 import jwt, { sign } from 'jsonwebtoken';
 
@@ -4135,6 +4135,15 @@ describe('Sharing Use Cases', () => {
       sharingRepository.findOneSharing.mockResolvedValue(sharing);
     };
 
+    const networkError = (status?: number) =>
+      new AxiosError(
+        'Network error',
+        undefined,
+        undefined,
+        undefined,
+        status ? ({ status } as AxiosResponse) : undefined,
+      );
+
     const givenNavigationToken = (payload: object) =>
       (jwtUtils.verifyWithDefaultSecret as jest.Mock).mockReturnValue(payload);
 
@@ -4236,24 +4245,76 @@ describe('Sharing Use Cases', () => {
       expect(bridgeService.getDownloadSource).not.toHaveBeenCalled();
     });
 
-    it('When the network fails for all the files, then the request fails', async () => {
+    it('When the network fails for all the files, then all of them can be retried', async () => {
       const anotherFile = newFile({ owner, folder: subfolder });
       fileRepository.findByUuids.mockResolvedValue([file, anotherFile]);
-      bridgeService.getDownloadSource.mockRejectedValue(
-        new Error('Network error'),
+      bridgeService.getDownloadSource.mockRejectedValue(networkError());
+
+      const result = await requestLinks([file, anotherFile]);
+
+      expect(result).toEqual({
+        links: [],
+        failed: [file, anotherFile].map(({ uuid }) => ({
+          fileUuid: uuid,
+          errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
+        })),
+      });
+    });
+
+    it.each([
+      ['rejects the request', networkError(403)],
+      ['returns an incomplete file', new Error('Missing file parts')],
+    ])(
+      'When the network %s, then the file should not be retried',
+      async (_reason, error) => {
+        bridgeService.getDownloadSource.mockRejectedValue(error);
+
+        const { failed } = await requestLinks([file]);
+
+        expect(failed).toEqual([
+          {
+            fileUuid: file.uuid,
+            errorCode: PublicDownloadErrorCode.FileNotAvailable,
+          },
+        ]);
+      },
+    );
+
+    it('When the same failing file is requested twice, then it is reported once', async () => {
+      bridgeService.getDownloadSource.mockRejectedValue(networkError());
+
+      const { failed } = await requestLinks([file, file]);
+
+      expect(failed).toHaveLength(1);
+    });
+
+    it('When the network fails for a thumbnail, then it can be retried', async () => {
+      thumbnailRepository.findByFileUuids.mockResolvedValue([
+        {
+          fileUuid: file.uuid,
+          bucketId: 'thumbnail-bucket',
+          bucketFile: 'thumbnail-id',
+        } as Thumbnail,
+      ]);
+      bridgeService.getDownloadSource.mockRejectedValue(networkError());
+
+      const { failed } = await requestLinks(
+        [file],
+        PublicDownloadType.Thumbnail,
       );
 
-      await expect(requestLinks([file, anotherFile])).rejects.toThrow(
-        InternalServerErrorException,
-      );
+      expect(failed).toEqual([
+        {
+          fileUuid: file.uuid,
+          errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
+        },
+      ]);
     });
 
     it('When the network fails for some files, then the rest are returned and the failed ones can be retried', async () => {
       const failingFile = newFile({ owner, folder: subfolder });
       fileRepository.findByUuids.mockResolvedValue([failingFile, file]);
-      bridgeService.getDownloadSource.mockRejectedValueOnce(
-        new Error('Network error'),
-      );
+      bridgeService.getDownloadSource.mockRejectedValueOnce(networkError());
 
       const { links, failed } = await requestLinks([failingFile, file]);
 
@@ -4269,9 +4330,7 @@ describe('Sharing Use Cases', () => {
     it('When some files are not available and the network fails for the rest, then each one is reported with its reason', async () => {
       const deletedFile = newFile({ owner, folder: subfolder });
       fileRepository.findByUuids.mockResolvedValue([file]);
-      bridgeService.getDownloadSource.mockRejectedValue(
-        new Error('Network error'),
-      );
+      bridgeService.getDownloadSource.mockRejectedValue(networkError());
 
       const result = await requestLinks([deletedFile, file]);
 
@@ -4290,11 +4349,22 @@ describe('Sharing Use Cases', () => {
       });
     });
 
-    it('When the key of a file can not be generated, then the request fails', async () => {
-      const keyError = new Error('Invalid key');
-      fileUsecases.getEncryptionKeyFromIndex.mockRejectedValue(keyError);
+    it('When the key of a file can not be generated, then only that file is reported as not available', async () => {
+      const corruptedFile = newFile({ owner, folder: subfolder });
+      fileRepository.findByUuids.mockResolvedValue([corruptedFile, file]);
+      fileUsecases.getEncryptionKeyFromIndex.mockRejectedValueOnce(
+        new Error('Invalid key'),
+      );
 
-      await expect(requestLinks([file])).rejects.toThrow(keyError);
+      const { links, failed } = await requestLinks([corruptedFile, file]);
+
+      expect(links.map(({ fileUuid }) => fileUuid)).toEqual([file.uuid]);
+      expect(failed).toEqual([
+        {
+          fileUuid: corruptedFile.uuid,
+          errorCode: PublicDownloadErrorCode.FileNotAvailable,
+        },
+      ]);
     });
 
     it('When a file is not in the network, then it is reported as not available', async () => {

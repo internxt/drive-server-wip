@@ -7,7 +7,6 @@ import {
   Logger,
   NotFoundException,
   forwardRef,
-  InternalServerErrorException,
 } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { v4, validate as validateUuid } from 'uuid';
@@ -170,6 +169,8 @@ const sha256 = (value: string): Buffer =>
 
 @Injectable()
 export class SharingService {
+  private readonly logger = new Logger(SharingService.name);
+
   constructor(
     private readonly sharingRepository: SequelizeSharingRepository,
     private readonly fileRepository: SequelizeFileRepository,
@@ -679,7 +680,12 @@ export class SharingService {
       }));
     }
 
-    const temporarilyUnavailable = new Set<File['uuid']>();
+    const failures: {
+      fileUuid: File['uuid'];
+      isTemporary: boolean;
+      status?: number;
+      error: string;
+    }[] = [];
 
     const results = await Promise.all(
       networkFiles.map(async ({ fileUuid, bucket, networkFileId }) => {
@@ -693,46 +699,61 @@ export class SharingService {
           };
         }
 
-        const downloadSource = await this.bridgeService
-          .getDownloadSource(owner, bucket, networkFileId)
-          .catch(() => {
-            temporarilyUnavailable.add(fileUuid);
-            return null;
-          });
+        try {
+          const downloadSource = await this.bridgeService.getDownloadSource(
+            owner,
+            bucket,
+            networkFileId,
+          );
 
-        if (!downloadSource) {
+          if (!downloadSource) {
+            return null;
+          }
+
+          const encryptionKey =
+            await this.fileUsecases.getEncryptionKeyFromIndex(
+              sharingKey,
+              bucket,
+              downloadSource.index,
+              sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
+            );
+
+          return { fileUuid, ...downloadSource, encryptionKey };
+        } catch (error) {
+          failures.push({
+            fileUuid,
+            isTemporary: BridgeService.isTemporaryError(error),
+            status: error.response?.status,
+            error: error.message,
+          });
           return null;
         }
-
-        const encryptionKey = await this.fileUsecases.getEncryptionKeyFromIndex(
-          sharingKey,
-          bucket,
-          downloadSource.index,
-          sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
-        );
-
-        return { fileUuid, ...downloadSource, encryptionKey };
       }),
     );
 
-    const links = results.filter((link) => link !== null);
-    const requestedUuids = new Set(fileUuids);
-
-    if (
-      links.length === 0 &&
-      temporarilyUnavailable.size === requestedUuids.size
-    ) {
-      throw new InternalServerErrorException();
+    if (failures.length > 0) {
+      this.logger.error(
+        { sharingId, type, failures },
+        '[SHARING/PUBLIC_DOWNLOAD_LINKS]: Some links could not be generated',
+      );
     }
 
-    links.forEach(({ fileUuid }) => requestedUuids.delete(fileUuid));
+    const links = results.filter((link) => link !== null);
+    const linkedUuids = new Set(links.map(({ fileUuid }) => fileUuid));
+    const temporarilyUnavailable = new Set(
+      failures
+        .filter(({ isTemporary }) => isTemporary)
+        .map(({ fileUuid }) => fileUuid),
+    );
 
-    const failed = [...requestedUuids].map((fileUuid) => ({
-      fileUuid,
-      errorCode: temporarilyUnavailable.has(fileUuid)
-        ? PublicDownloadErrorCode.FileTemporarilyUnavailable
-        : PublicDownloadErrorCode.FileNotAvailable,
-    }));
+    const failed = [...new Set(fileUuids)]
+      .filter((fileUuid) => !linkedUuids.has(fileUuid))
+      .map((fileUuid) => ({
+        fileUuid,
+        errorCode: temporarilyUnavailable.has(fileUuid)
+          ? PublicDownloadErrorCode.FileTemporarilyUnavailable
+          : PublicDownloadErrorCode.FileNotAvailable,
+      }));
 
     return { links, failed };
   }
