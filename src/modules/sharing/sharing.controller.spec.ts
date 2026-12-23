@@ -1164,7 +1164,7 @@ describe('SharingController', () => {
       ];
       jest
         .spyOn(sharingService, 'getPublicDownloadLinks')
-        .mockResolvedValue(links);
+        .mockResolvedValue({ links, failed: ['failed-uuid'] });
 
       const result = await controller.getPublicDownloadLinks(
         sharing.id,
@@ -1173,7 +1173,7 @@ describe('SharingController', () => {
         'access-token',
       );
 
-      expect(result).toEqual({ links });
+      expect(result).toEqual({ links, failed: ['failed-uuid'] });
       expect(sharingService.getPublicDownloadLinks).toHaveBeenCalledWith(
         sharing.id,
         'code',
