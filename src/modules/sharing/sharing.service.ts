@@ -147,7 +147,7 @@ type PublicSharingInfo = Pick<
   | 'createdAt'
   | 'updatedAt'
   | 'type'
-> & { item: Item; itemToken: string; accessToken: string | null };
+> & { item: Item; accessToken: string | null };
 
 type SharingItemInfo = Pick<Item, 'plainName' | 'type' | 'size'>;
 
@@ -259,7 +259,6 @@ export class SharingService {
       }
 
       response.encryptionKey = null;
-      response['itemToken'] = null;
 
       if (!item.isEmpty()) {
         const network = this.bridgeService.createNetworkEnvironment(
@@ -275,11 +274,6 @@ export class SharingService {
             network,
             sharing.encryptionAlgorithm === NEW_SHARING_VERSION,
           );
-        response['itemToken'] = await network.createFileToken(
-          item.bucket,
-          item.fileId,
-          'PULL',
-        );
       }
     } else {
       item = await this.folderUsecases.getByUuid(sharing.itemId);

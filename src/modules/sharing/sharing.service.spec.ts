@@ -479,7 +479,7 @@ describe('Sharing Use Cases', () => {
       expect(bridgeService.createNetworkEnvironment).not.toHaveBeenCalled();
       expect(fileUsecases.getEncryptionKeyFromFile).not.toHaveBeenCalled();
       expect(publicSharing.encryptionKey).toBeNull();
-      expect(publicSharing['itemToken']).toBeNull();
+      expect(publicSharing).not.toHaveProperty('itemToken');
     });
 
     it('When user tries to access to a non existing sharing, then it fails', async () => {
