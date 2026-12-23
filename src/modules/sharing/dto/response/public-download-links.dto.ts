@@ -30,4 +30,11 @@ export class PublicDownloadLinksResponseDto {
     type: [PublicDownloadLinkDto],
   })
   links: PublicDownloadLinkDto[];
+
+  @ApiProperty({
+    description:
+      'Uuids of the files whose link could not be generated. They can be retried, a limited number of times',
+    type: [String],
+  })
+  failed: string[];
 }

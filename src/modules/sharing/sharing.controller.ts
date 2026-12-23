@@ -447,14 +447,12 @@ export class SharingController {
       throw new BadRequestException('Code is required');
     }
 
-    const links = await this.sharingService.getPublicDownloadLinks(
+    return this.sharingService.getPublicDownloadLinks(
       sharingId,
       code,
       body,
       accessToken,
     );
-
-    return { links };
   }
 
   @Get('/public/items/:sharedFolderId/files')
