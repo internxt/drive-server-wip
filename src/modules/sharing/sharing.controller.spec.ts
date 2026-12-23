@@ -59,7 +59,6 @@ describe('SharingController', () => {
         updatedAt: new Date(),
         type: SharingType.Public,
         item: file,
-        itemToken: 'token',
         accessToken: null,
       };
 
@@ -102,7 +101,6 @@ describe('SharingController', () => {
         updatedAt: new Date(),
         type: SharingType.Public,
         item: file,
-        itemToken: 'token',
         accessToken: null,
       };
 

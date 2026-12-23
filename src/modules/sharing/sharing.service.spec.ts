@@ -479,7 +479,7 @@ describe('Sharing Use Cases', () => {
       expect(bridgeService.createNetworkEnvironment).not.toHaveBeenCalled();
       expect(fileUsecases.getEncryptionKeyFromFile).not.toHaveBeenCalled();
       expect(publicSharing.encryptionKey).toBeNull();
-      expect(publicSharing['itemToken']).toBeNull();
+      expect(publicSharing).not.toHaveProperty('itemToken');
     });
 
     it('When user tries to access to a non existing sharing, then it fails', async () => {
@@ -3436,6 +3436,7 @@ describe('Sharing Use Cases', () => {
 
       expect(result.items).toHaveLength(1);
       expect(result.role).toBe('NONE');
+      expect(result).not.toHaveProperty('credentials');
     });
 
     it('When the shared folder is in the trash, then it is not found', async () => {
@@ -3805,6 +3806,7 @@ describe('Sharing Use Cases', () => {
       );
       expect(result.items).toHaveLength(1);
       expect(result.role).toBe('NONE');
+      expect(result).not.toHaveProperty('credentials');
     });
 
     it('When folder contains empty files, then it skips bridge for them', async () => {

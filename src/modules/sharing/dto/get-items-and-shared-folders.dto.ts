@@ -16,10 +16,6 @@ export interface GetItemsReponse {
 
 export interface GetSharedItemsReponse<Item> {
   items: Item[];
-  credentials: {
-    networkPass: User['userId'];
-    networkUser: User['bridgeUser'];
-  };
   name: Folder['plainName'];
   encryptionKey: Sharing['encryptionKey'] | null;
   token: string;
