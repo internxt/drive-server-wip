@@ -7,6 +7,7 @@ import {
   Logger,
   NotFoundException,
   forwardRef,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { v4, validate as validateUuid } from 'uuid';
@@ -682,6 +683,8 @@ export class SharingService {
 
     const failures: {
       fileUuid: File['uuid'];
+      bucket: string;
+      networkFileId: string;
       isTemporary: boolean;
       status?: number;
       error: string;
@@ -722,6 +725,8 @@ export class SharingService {
         } catch (error) {
           failures.push({
             fileUuid,
+            bucket,
+            networkFileId,
             isTemporary: BridgeService.isTemporaryError(error),
             status: error.response?.status,
             error: error.message,
@@ -745,8 +750,16 @@ export class SharingService {
         .filter(({ isTemporary }) => isTemporary)
         .map(({ fileUuid }) => fileUuid),
     );
+    const requestedUuids = new Set(fileUuids);
 
-    const failed = [...new Set(fileUuids)]
+    if (
+      links.length === 0 &&
+      temporarilyUnavailable.size === requestedUuids.size
+    ) {
+      throw new InternalServerErrorException();
+    }
+
+    const failed = [...requestedUuids]
       .filter((fileUuid) => !linkedUuids.has(fileUuid))
       .map((fileUuid) => ({
         fileUuid,

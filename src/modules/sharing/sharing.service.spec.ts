@@ -5,6 +5,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  InternalServerErrorException,
 } from '@nestjs/common';
 import { v4 } from 'uuid';
 import { AxiosError, type AxiosResponse } from 'axios';
@@ -4245,20 +4246,14 @@ describe('Sharing Use Cases', () => {
       expect(bridgeService.getDownloadSource).not.toHaveBeenCalled();
     });
 
-    it('When the network fails for all the files, then all of them can be retried', async () => {
+    it('When the network fails for all the files, then the request fails', async () => {
       const anotherFile = newFile({ owner, folder: subfolder });
       fileRepository.findByUuids.mockResolvedValue([file, anotherFile]);
       bridgeService.getDownloadSource.mockRejectedValue(networkError());
 
-      const result = await requestLinks([file, anotherFile]);
-
-      expect(result).toEqual({
-        links: [],
-        failed: [file, anotherFile].map(({ uuid }) => ({
-          fileUuid: uuid,
-          errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
-        })),
-      });
+      await expect(requestLinks([file, anotherFile])).rejects.toThrow(
+        InternalServerErrorException,
+      );
     });
 
     it.each([
@@ -4281,14 +4276,36 @@ describe('Sharing Use Cases', () => {
     );
 
     it('When the same failing file is requested twice, then it is reported once', async () => {
-      bridgeService.getDownloadSource.mockRejectedValue(networkError());
+      bridgeService.getDownloadSource.mockRejectedValue(networkError(403));
 
       const { failed } = await requestLinks([file, file]);
 
       expect(failed).toHaveLength(1);
     });
 
+    it('When the network fails for one of the thumbnails of a file, then the other one is returned', async () => {
+      const thumbnail = {
+        fileUuid: file.uuid,
+        bucketId: 'thumbnail-bucket',
+        bucketFile: 'thumbnail-id',
+      } as Thumbnail;
+      thumbnailRepository.findByFileUuids.mockResolvedValue([
+        thumbnail,
+        thumbnail,
+      ]);
+      bridgeService.getDownloadSource.mockRejectedValueOnce(networkError());
+
+      const { links, failed } = await requestLinks(
+        [file],
+        PublicDownloadType.Thumbnail,
+      );
+
+      expect(links.map(({ fileUuid }) => fileUuid)).toEqual([file.uuid]);
+      expect(failed).toEqual([]);
+    });
+
     it('When the network fails for a thumbnail, then it can be retried', async () => {
+      const fileWithoutThumbnail = newFile({ owner, folder: subfolder });
       thumbnailRepository.findByFileUuids.mockResolvedValue([
         {
           fileUuid: file.uuid,
@@ -4299,16 +4316,14 @@ describe('Sharing Use Cases', () => {
       bridgeService.getDownloadSource.mockRejectedValue(networkError());
 
       const { failed } = await requestLinks(
-        [file],
+        [file, fileWithoutThumbnail],
         PublicDownloadType.Thumbnail,
       );
 
-      expect(failed).toEqual([
-        {
-          fileUuid: file.uuid,
-          errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
-        },
-      ]);
+      expect(failed).toContainEqual({
+        fileUuid: file.uuid,
+        errorCode: PublicDownloadErrorCode.FileTemporarilyUnavailable,
+      });
     });
 
     it('When the network fails for some files, then the rest are returned and the failed ones can be retried', async () => {
