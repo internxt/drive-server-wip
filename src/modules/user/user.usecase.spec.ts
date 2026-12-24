@@ -2092,6 +2092,26 @@ describe('User use cases', () => {
       );
     });
 
+    it('When the user has requested email changes, then they are deleted before the user', async () => {
+      jest
+        .spyOn(bridgeService, 'confirmDeactivation')
+        .mockResolvedValueOnce(mockUser.email);
+      jest.spyOn(userRepository, 'findByEmail').mockResolvedValueOnce(mockUser);
+      const deleteEmailChanges = jest
+        .spyOn(attemptChangeEmailRepository, 'deleteByUserUuid')
+        .mockResolvedValueOnce(undefined);
+      const deleteUser = jest
+        .spyOn(userRepository, 'deleteBy')
+        .mockResolvedValueOnce(undefined);
+
+      await userUseCases.confirmDeactivation('valid-token');
+
+      expect(deleteEmailChanges).toHaveBeenCalledWith(mockUser.uuid);
+      expect(deleteEmailChanges.mock.invocationCallOrder[0]).toBeLessThan(
+        deleteUser.mock.invocationCallOrder[0],
+      );
+    });
+
     it('When an error occurs during deactivation, then the user is renamed and the error is thrown', async () => {
       jest
         .spyOn(bridgeService, 'confirmDeactivation')
