@@ -55,6 +55,7 @@ import { AsymmetricEncryptionModule } from '../../externals/asymmetric-encryptio
 import { AuditLogsModule } from '../../common/audit-logs/audit-logs.module';
 import { KlaviyoModule } from '../..//externals/klaviyo/klaviyo.module';
 import { CaptchaService } from '../../externals/captcha/captcha.service';
+import { SessionModule } from '../auth/sessions/session.module';
 
 @Module({
   imports: [
@@ -88,6 +89,7 @@ import { CaptchaService } from '../../externals/captcha/captcha.service';
     AsymmetricEncryptionModule,
     AuditLogsModule,
     KlaviyoModule,
+    SessionModule,
     MailServiceModule,
   ],
   controllers: [UserController],

@@ -35,6 +35,7 @@ import { AsymmetricEncryptionService } from '../../externals/asymmetric-encrypti
 import { RoleModel, SharingInviteModel, SharingModel } from '../sharing/models';
 import { HYBRID_ALGORITHM } from '../sharing/sharing.domain';
 import { Time } from '../../lib/time';
+import { UserSessionModel } from '../auth/sessions/user-session.model';
 import { UserUseCases } from './user.usecase';
 import { buildAccountSetupUrl } from './account-setup-link';
 import { Sign } from '../../middlewares/passport';
@@ -58,6 +59,7 @@ describe('User Registration E2E', () => {
   let sharingInviteModel: typeof SharingInviteModel;
   let sharingModel: typeof SharingModel;
   let roleModel: typeof RoleModel;
+  let userSessionModel: typeof UserSessionModel;
   let createdUserIds: number[] = [];
   let reservedEmails: string[] = [];
   const mailer = createMock<MailerService>();
@@ -95,6 +97,7 @@ describe('User Registration E2E', () => {
     sharingInviteModel = app.get(getModelToken(SharingInviteModel));
     sharingModel = app.get(getModelToken(SharingModel));
     roleModel = app.get(getModelToken(RoleModel));
+    userSessionModel = app.get(getModelToken(UserSessionModel));
   });
 
   afterEach(async () => {
@@ -527,6 +530,34 @@ describe('User Registration E2E', () => {
       expect(jwt.decode(response.body.newToken)).toMatchObject({ sid });
     });
 
+    it('When a session is renewed, then its last refresh is updated', async () => {
+      const { newToken } = await userUseCases.getAuthTokens(account.user);
+      const { sid } = jwt.decode(newToken) as jwt.JwtPayload;
+      const previousRefresh = Time.daysAgo(1);
+      await userSessionModel.update(
+        { lastRefreshedAt: previousRefresh },
+        { where: { id: sid } },
+      );
+
+      await renewSessionWith(newToken).expect(HttpStatus.OK);
+
+      const session = await userSessionModel.findByPk(sid);
+      expect(session.lastRefreshedAt.getTime()).toBeGreaterThan(
+        previousRefresh.getTime(),
+      );
+    });
+
+    it('When the session of the token is no longer stored, then it is stored again with the same id', async () => {
+      const { newToken } = await userUseCases.getAuthTokens(account.user);
+      const { sid } = jwt.decode(newToken) as jwt.JwtPayload;
+      await userSessionModel.destroy({ where: { id: sid } });
+
+      const response = await renewSessionWith(newToken).expect(HttpStatus.OK);
+
+      expect(jwt.decode(response.body.newToken)).toMatchObject({ sid });
+      expect(await userSessionModel.findByPk(sid)).not.toBeNull();
+    });
+
     it('When a session is renewed from the CLI, then the new token keeps the same session', async () => {
       const { newToken } = await userUseCases.getAuthTokens(account.user);
       const { sid } = jwt.decode(newToken) as jwt.JwtPayload;
@@ -567,6 +598,21 @@ describe('User Registration E2E', () => {
       expect(jwt.decode(secondRenewal.body.newToken)).toMatchObject({
         sid: jti,
       });
+      const sessions = await userSessionModel.findAll({
+        where: { userUuid: account.user.uuid },
+      });
+      expect(sessions.map(({ id }) => id)).toEqual([jti]);
+    });
+
+    it('When a token issued before sessions existed is renewed twice at the same time, then both renewals succeed', async () => {
+      const { jti } = jwt.decode(account.token) as jwt.JwtPayload;
+
+      await Promise.all([
+        renewSessionWith(account.token).expect(HttpStatus.OK),
+        renewSessionWith(account.token).expect(HttpStatus.OK),
+      ]);
+
+      expect(await userSessionModel.findByPk(jti)).not.toBeNull();
     });
 
     it('When the token comes from the account recovery email, then it is rejected', async () => {

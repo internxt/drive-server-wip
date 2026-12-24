@@ -2,7 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { QueryTypes } from 'sequelize';
 import { UserSessionModel } from './user-session.model';
-import { UserSession, type UserSessionAttributes } from './user-session.domain';
+import { type UserSessionAttributes } from './user-session.domain';
+import { v7 } from 'uuid';
+import { Time } from '../../../lib/time';
 
 @Injectable()
 export class SequelizeUserSessionRepository {
@@ -13,10 +15,24 @@ export class SequelizeUserSessionRepository {
 
   async create(
     userUuid: UserSessionAttributes['userUuid'],
-  ): Promise<UserSession> {
-    const session = await this.userSessionModel.create({ userUuid });
+    id: UserSessionAttributes['id'] = v7(),
+  ): Promise<UserSessionAttributes['id']> {
+    await this.userSessionModel.bulkCreate([{ id, userUuid }], {
+      ignoreDuplicates: true,
+    });
 
-    return this.toDomain(session);
+    return id;
+  }
+
+  async updateLastRefreshedAt(
+    id: UserSessionAttributes['id'],
+  ): Promise<boolean> {
+    const [updatedSessions] = await this.userSessionModel.update(
+      { lastRefreshedAt: Time.now() },
+      { where: { id } },
+    );
+
+    return updatedSessions > 0;
   }
 
   async deleteAllExceptLastRefreshed(
@@ -37,9 +53,5 @@ export class SequelizeUserSessionRepository {
         type: QueryTypes.DELETE,
       },
     );
-  }
-
-  private toDomain(model: UserSessionModel): UserSession {
-    return UserSession.build(model.toJSON());
   }
 }

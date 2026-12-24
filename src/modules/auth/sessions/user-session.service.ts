@@ -1,9 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { SequelizeUserSessionRepository } from './user-session.repository';
-import {
-  type UserSession,
-  type UserSessionAttributes,
-} from './user-session.domain';
+import { type UserSessionAttributes } from './user-session.domain';
 
 export const MAX_SESSIONS_PER_USER = 50;
 
@@ -15,14 +12,30 @@ export class UserSessionService {
 
   async createSession(
     userUuid: UserSessionAttributes['userUuid'],
-  ): Promise<UserSession> {
-    const session = await this.userSessionRepository.create(userUuid);
+    id?: UserSessionAttributes['id'],
+  ): Promise<UserSessionAttributes['id']> {
+    const sessionId = await this.userSessionRepository.create(userUuid, id);
 
     await this.userSessionRepository.deleteAllExceptLastRefreshed(
       userUuid,
       MAX_SESSIONS_PER_USER,
     );
 
-    return session;
+    return sessionId;
+  }
+
+  async refreshOrCreateSession(
+    userUuid: UserSessionAttributes['userUuid'],
+    sessionId?: UserSessionAttributes['id'],
+  ): Promise<UserSessionAttributes['id']> {
+    const wasRefreshed =
+      sessionId &&
+      (await this.userSessionRepository.updateLastRefreshedAt(sessionId));
+
+    if (wasRefreshed) {
+      return sessionId;
+    }
+
+    return this.createSession(userUuid, sessionId);
   }
 }
