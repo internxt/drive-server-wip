@@ -20,7 +20,7 @@ import { SequelizeFileRepository } from './file.repository';
 import { UsageType } from '../usage/usage.domain';
 import { UsageModel } from '../usage/usage.model';
 import { deriveFileIdFromUuid, FileModel } from './file.model';
-import { newFile } from '../../../test/fixtures';
+import { newFile, newThumbnail } from '../../../test/fixtures';
 import { Time } from '../../lib/time';
 import { type File, FileStatus } from './file.domain';
 import { UniqueConstraintFilter } from '../../common/filters/unique-constraint.filter';
@@ -28,6 +28,7 @@ import { AesService } from '../../externals/crypto/aes';
 import request from 'supertest';
 import { ClientEnum } from '../../common/enums/platform.enum';
 import { SequelizeThumbnailRepository } from '../thumbnail/thumbnail.repository';
+import { ThumbnailModel } from '../thumbnail/thumbnail.model';
 import { overrideUserLimit } from '../../../test/helpers/limit.helper';
 import { LimitLabels, LimitTypes } from '../feature-limit/limits.enum';
 import { PaymentRequiredErrorCode } from '../feature-limit/exceptions/payment-required.exception';
@@ -1063,6 +1064,185 @@ describe('File module', () => {
 
       expect(response.status).toBe(HttpStatus.FORBIDDEN);
       expect(thumbnails).toHaveLength(0);
+    });
+  });
+
+  describe('POST /files/thumbnails/batch-get', () => {
+    let thumbnailRepository: SequelizeThumbnailRepository;
+
+    beforeAll(() => {
+      thumbnailRepository = app.get(SequelizeThumbnailRepository);
+    });
+
+    const buildUnsavedThumbnail = (
+      attributes: Parameters<typeof newThumbnail>[0],
+    ) => {
+      const { id: _id, ...thumbnail } = newThumbnail(attributes);
+      return thumbnail;
+    };
+
+    const addThumbnail = (fileUuid: string) =>
+      thumbnailRepository.create(
+        buildUnsavedThumbnail({ fileUuid, size: 100 }),
+      );
+
+    const requestThumbnails = (fileUuids: string[]) =>
+      request(app.getHttpServer())
+        .post('/files/thumbnails/batch-get')
+        .set('Authorization', `bearer ${testUser.token}`)
+        .send({ fileUuids });
+
+    it('When requesting several files, then only thumbnails of existing files of the user are returned', async () => {
+      const anotherTestUser = await createTestUser(app);
+      const ownFile = await createUserFile(testUser);
+      const fileWithoutThumbnail = await createUserFile(testUser);
+      const trashedFile = await createUserFile(testUser);
+      const deletedFile = await createUserFile(testUser);
+      const anotherUserFile = await createUserFile(anotherTestUser);
+      await fileModel.update(
+        { status: FileStatus.TRASHED },
+        { where: { uuid: trashedFile.uuid } },
+      );
+      await fileModel.update(
+        { status: FileStatus.DELETED },
+        { where: { uuid: deletedFile.uuid } },
+      );
+      const ownThumbnail = await addThumbnail(ownFile.uuid);
+      await addThumbnail(trashedFile.uuid);
+      await addThumbnail(deletedFile.uuid);
+      await addThumbnail(anotherUserFile.uuid);
+
+      const response = await requestThumbnails([
+        ownFile.uuid,
+        ownFile.uuid,
+        fileWithoutThumbnail.uuid,
+        trashedFile.uuid,
+        deletedFile.uuid,
+        anotherUserFile.uuid,
+        v4(),
+      ]);
+      await anotherTestUser.cleanup();
+
+      expect(response.status).toBe(HttpStatus.OK);
+      expect(response.body).toEqual({
+        thumbnails: [
+          {
+            fileUuid: ownFile.uuid,
+            bucketId: ownThumbnail.bucketId,
+            bucketFile: ownThumbnail.bucketFile,
+            type: 'png',
+            size: '100',
+          },
+        ],
+      });
+    });
+
+    it('When a file has several thumbnails, then the last updated one is returned', async () => {
+      const file = await createUserFile(testUser);
+      const anotherFile = await createUserFile(testUser);
+      const lastUpdatedThumbnail = await addThumbnail(file.uuid);
+      await addThumbnail(file.uuid);
+      await addThumbnail(file.uuid);
+      const anotherThumbnail = await addThumbnail(anotherFile.uuid);
+      await thumbnailRepository.update(
+        { size: 200 },
+        { id: lastUpdatedThumbnail.id },
+      );
+
+      const response = await requestThumbnails([file.uuid, anotherFile.uuid]);
+
+      expect(response.status).toBe(HttpStatus.OK);
+      expect(response.body.thumbnails).toHaveLength(2);
+      expect(response.body.thumbnails).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            fileUuid: file.uuid,
+            bucketFile: lastUpdatedThumbnail.bucketFile,
+            size: '200',
+          }),
+          expect.objectContaining({
+            fileUuid: anotherFile.uuid,
+            bucketFile: anotherThumbnail.bucketFile,
+          }),
+        ]),
+      );
+    });
+
+    it('When a file has a thousand thumbnails, then only the latest one is returned and the other files are not affected', async () => {
+      const thumbnailModel: typeof ThumbnailModel = app.get(
+        getModelToken(ThumbnailModel),
+      );
+      const crowdedFile = await createUserFile(testUser);
+      const anotherFile = await createUserFile(testUser);
+      const anotherThumbnail = await addThumbnail(anotherFile.uuid);
+      const latestThumbnail = await addThumbnail(crowdedFile.uuid);
+      await thumbnailModel.bulkCreate(
+        Array.from({ length: 999 }, () =>
+          buildUnsavedThumbnail({ fileUuid: crowdedFile.uuid }),
+        ),
+      );
+      await thumbnailRepository.update(
+        { size: 200 },
+        { id: latestThumbnail.id },
+      );
+      const findAll = jest.spyOn(thumbnailModel, 'findAll');
+
+      const response = await requestThumbnails([
+        crowdedFile.uuid,
+        anotherFile.uuid,
+      ]);
+      const rowsLoaded = await findAll.mock.results[0].value;
+      findAll.mockRestore();
+
+      expect(response.status).toBe(HttpStatus.OK);
+      expect(rowsLoaded).toHaveLength(2);
+      expect(response.body.thumbnails).toHaveLength(2);
+      expect(response.body.thumbnails).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ bucketFile: latestThumbnail.bucketFile }),
+          expect.objectContaining({ bucketFile: anotherThumbnail.bucketFile }),
+        ]),
+      );
+    });
+
+    it('When a thumbnail has no update date, then a dated one is preferred', async () => {
+      const thumbnailModel: typeof ThumbnailModel = app.get(
+        getModelToken(ThumbnailModel),
+      );
+      const file = await createUserFile(testUser);
+      const datedThumbnail = await addThumbnail(file.uuid);
+      const undatedThumbnail = await addThumbnail(file.uuid);
+      await thumbnailModel.update(
+        { updatedAt: null },
+        { where: { id: undatedThumbnail.id }, silent: true },
+      );
+
+      const response = await requestThumbnails([file.uuid]);
+
+      expect(
+        response.body.thumbnails.map(({ bucketFile }) => bucketFile),
+      ).toEqual([datedThumbnail.bucketFile]);
+    });
+
+    it.each([
+      ['no files are requested', []],
+      [
+        'more than 50 files are requested',
+        Array.from({ length: 51 }, () => v4()),
+      ],
+      ['one of the uuids is not valid', [v4(), 'not-a-uuid']],
+    ])('When %s, then the request is rejected', async (_case, fileUuids) => {
+      const response = await requestThumbnails(fileUuids);
+
+      expect(response.status).toBe(HttpStatus.BAD_REQUEST);
+    });
+
+    it('When the user is not authenticated, then the request is rejected', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/files/thumbnails/batch-get')
+        .send({ fileUuids: [v4()] });
+
+      expect(response.status).toBe(HttpStatus.UNAUTHORIZED);
     });
   });
 

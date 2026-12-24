@@ -57,6 +57,8 @@ import { FileVersionDto } from './dto/responses/file-version.dto';
 import { UploadGuard } from './guards/upload.guard';
 import { ThumbnailDto } from '../thumbnail/dto/thumbnail.dto';
 import { CreateThumbnailDto } from '../thumbnail/dto/create-thumbnail.dto';
+import { GetThumbnailsDto } from '../thumbnail/dto/get-thumbnails.dto';
+import { GetThumbnailsResponseDto } from '../thumbnail/dto/responses/get-thumbnails.dto';
 import { ThumbnailUseCases } from '../thumbnail/thumbnail.usecase';
 import { RequestLoggerInterceptor } from '../../middlewares/requests-logger.interceptor';
 import { Workspace as WorkspaceDecorator } from '../auth/decorators/workspace.decorator';
@@ -562,6 +564,27 @@ export class FileController {
     @Body() body: CreateThumbnailDto,
   ): Promise<ThumbnailDto> {
     return this.thumbnailUseCases.createThumbnail(user, body);
+  }
+
+  @Post('/thumbnails/batch-get')
+  @HttpCode(200)
+  @ApiOperation({
+    summary: 'Get the thumbnails of several files',
+    description:
+      'Only returns thumbnails of existing files owned by the user. The order is not guaranteed.',
+  })
+  @ApiOkResponse({ type: GetThumbnailsResponseDto })
+  @ApiBearerAuth()
+  async getThumbnails(
+    @UserDecorator() user: User,
+    @Body() { fileUuids }: GetThumbnailsDto,
+  ): Promise<GetThumbnailsResponseDto> {
+    const thumbnails = await this.thumbnailUseCases.getThumbnailsByFileUuids(
+      user,
+      fileUuids,
+    );
+
+    return { thumbnails };
   }
 
   @Delete('/:uuid')

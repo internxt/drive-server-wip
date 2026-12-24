@@ -8,6 +8,7 @@ import { BridgeService } from '../../externals/bridge/bridge.service';
 import { type User } from '../user/user.domain';
 import { SequelizeThumbnailRepository } from './thumbnail.repository';
 import { type CreateThumbnailDto } from './dto/create-thumbnail.dto';
+import { type FileThumbnailDto } from './dto/responses/get-thumbnails.dto';
 import { type ThumbnailAttributes } from './thumbnail.attributes';
 import { type Thumbnail } from './thumbnail.domain';
 import { SequelizeFileRepository } from '../file/file.repository';
@@ -75,6 +76,24 @@ export class ThumbnailUseCases {
       thumbnail.bucket_file,
     );
     await this.thumbnailRepository.deleteBy({ fileUuid });
+  }
+
+  async getThumbnailsByFileUuids(
+    user: User,
+    fileUuids: Thumbnail['fileUuid'][],
+  ): Promise<FileThumbnailDto[]> {
+    const thumbnails = await this.thumbnailRepository.findLatestByOwnedFiles(
+      user.id,
+      [...new Set(fileUuids)],
+    );
+
+    return thumbnails.map(({ fileUuid, bucketId, bucketFile, type, size }) => ({
+      fileUuid,
+      bucketId,
+      bucketFile,
+      type,
+      size,
+    }));
   }
 
   async findAll(where: Partial<ThumbnailAttributes>): Promise<Thumbnail[]> {

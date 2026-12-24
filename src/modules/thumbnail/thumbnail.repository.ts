@@ -1,14 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
+import { literal } from 'sequelize';
 import { ThumbnailModel } from './thumbnail.model';
 import { type Thumbnail } from './thumbnail.domain';
-import { type FileAttributes } from '../file/file.domain';
+import { type FileAttributes, FileStatus } from '../file/file.domain';
+import { FileModel } from '../file/file.model';
 import { type ThumbnailAttributes } from './thumbnail.attributes';
 
 interface ThumbnailRepository {
   findById(id: Thumbnail['id']): Promise<Thumbnail | null>;
   findByFileUuid(fileUuid: FileAttributes['uuid']): Promise<Thumbnail | null>;
   findByFileUuids(fileUuids: FileAttributes['uuid'][]): Promise<Thumbnail[]>;
+  findLatestByOwnedFiles(
+    userId: FileAttributes['userId'],
+    fileUuids: FileAttributes['uuid'][],
+  ): Promise<Thumbnail[]>;
   findAll(where?: Partial<ThumbnailAttributes>): Promise<Thumbnail[]>;
   create(thumbnail: Omit<ThumbnailAttributes, 'id'>): Promise<Thumbnail>;
   update(
@@ -45,6 +51,43 @@ export class SequelizeThumbnailRepository implements ThumbnailRepository {
   ): Promise<Thumbnail[]> {
     const thumbnails = await this.thumbnailModel.findAll({
       where: { fileUuid: fileUuids },
+    });
+    return thumbnails.map(this.toDomain.bind(this));
+  }
+
+  async findLatestByOwnedFiles(
+    userId: FileAttributes['userId'],
+    fileUuids: FileAttributes['uuid'][],
+  ): Promise<Thumbnail[]> {
+    const thumbnails = await this.thumbnailModel.findAll({
+      attributes: [
+        // Nothing prevents a file from having several thumbnails, so only the latest one is returned
+        [
+          literal(
+            'DISTINCT ON ("ThumbnailModel"."file_uuid") "ThumbnailModel"."file_uuid"',
+          ),
+          'fileUuid',
+        ],
+        'bucketId',
+        'bucketFile',
+        'type',
+        'size',
+      ],
+      where: { fileUuid: fileUuids },
+      include: [
+        {
+          model: FileModel,
+          as: 'fileByUuid',
+          attributes: [],
+          required: true,
+          where: { userId, status: FileStatus.EXISTS },
+        },
+      ],
+      order: [
+        ['fileUuid', 'ASC'],
+        ['updatedAt', 'DESC NULLS LAST'],
+      ],
+      raw: true,
     });
     return thumbnails.map(this.toDomain.bind(this));
   }
