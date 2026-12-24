@@ -286,6 +286,34 @@ describe('FileController', () => {
     });
   });
 
+  describe('Getting the thumbnails of several files', () => {
+    it('When the user requests several files, then the thumbnails found are returned', async () => {
+      const fileUuids = [v4(), v4()];
+      const thumbnails = [
+        {
+          fileUuid: fileUuids[0],
+          bucketId: 'bucketId',
+          bucketFile: 'bucketFile',
+          type: 'png',
+          size: 100,
+        },
+      ];
+      jest
+        .spyOn(thumbnailUseCases, 'getThumbnailsByFileUuids')
+        .mockResolvedValue(thumbnails);
+
+      const result = await fileController.getThumbnails(userMocked, {
+        fileUuids,
+      });
+
+      expect(result).toEqual({ thumbnails });
+      expect(thumbnailUseCases.getThumbnailsByFileUuids).toHaveBeenCalledWith(
+        userMocked,
+        fileUuids,
+      );
+    });
+  });
+
   describe('createThumbnail', () => {
     const createThumbnailDto: CreateThumbnailDto = {
       fileUuid: v4(),

@@ -21,6 +21,7 @@ import {
   SharingInvite,
 } from '../src/modules/sharing/sharing.domain';
 import { File, FileStatus } from '../src/modules/file/file.domain';
+import { type ThumbnailAttributes } from '../src/modules/thumbnail/thumbnail.attributes';
 import { MailTypes } from '../src/modules/security/mail-limit/mailTypes';
 import { MailLimit } from '../src/modules/security/mail-limit/mail-limit.domain';
 import {
@@ -803,6 +804,27 @@ export const newAuditLog = (params?: Partial<AuditLogAttributes>): AuditLog => {
     ...params,
   });
 };
+
+export const newThumbnail = (
+  attributes?: Partial<ThumbnailAttributes>,
+): ThumbnailAttributes => ({
+  id: randomDataGenerator.natural({ min: 1, max: 9999999 }),
+  fileUuid: v4(),
+  type: 'png',
+  size: randomDataGenerator.natural({ min: 1, max: 100000 }),
+  bucketId: randomDataGenerator.hash({
+    length: constants.BUCKET_ID_LENGTH,
+  }),
+  bucketFile: randomDataGenerator.hash({
+    length: constants.BUCKET_ID_LENGTH,
+  }),
+  encryptVersion: '03-aes',
+  maxWidth: 300,
+  maxHeight: 300,
+  createdAt: Time.now(),
+  updatedAt: Time.now(),
+  ...attributes,
+});
 
 export const newFileVersion = (params?: {
   attributes?: Partial<FileVersionAttributes>;
