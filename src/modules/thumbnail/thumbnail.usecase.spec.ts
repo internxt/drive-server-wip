@@ -3,8 +3,9 @@ import { ForbiddenException, Logger, NotFoundException } from '@nestjs/common';
 import { ThumbnailUseCases } from './thumbnail.usecase';
 import { SequelizeThumbnailRepository } from './thumbnail.repository';
 import { BridgeService } from '../../externals/bridge/bridge.service';
-import { newUser } from './../../../test/fixtures';
+import { newThumbnail, newUser } from './../../../test/fixtures';
 import { type CreateThumbnailDto } from './dto/create-thumbnail.dto';
+import { type Thumbnail } from './thumbnail.domain';
 import { createMock } from '@golevelup/ts-jest';
 import { SequelizeFileRepository } from '../file/file.repository';
 import { v4 } from 'uuid';
@@ -200,6 +201,61 @@ describe('ThumbnailUseCases', () => {
         updatedAt: expect.any(Date),
       });
       expect(result).toEqual(existingThumbnail);
+    });
+  });
+
+  describe('Getting the thumbnails of several files', () => {
+    it('When the files have thumbnails, then only the data needed to download them is returned', async () => {
+      const thumbnail = newThumbnail({ fileUuid });
+      jest
+        .spyOn(thumbnailRepository, 'findLatestByOwnedFiles')
+        .mockResolvedValue([thumbnail as Thumbnail]);
+
+      const result = await thumbnailUseCases.getThumbnailsByFileUuids(
+        userMocked,
+        [fileUuid],
+      );
+
+      expect(result).toEqual([
+        {
+          fileUuid,
+          bucketId: thumbnail.bucketId,
+          bucketFile: thumbnail.bucketFile,
+          type: thumbnail.type,
+          size: thumbnail.size,
+        },
+      ]);
+    });
+
+    it('When the same file is requested twice, then it is searched once', async () => {
+      const otherFileUuid = v4();
+      jest
+        .spyOn(thumbnailRepository, 'findLatestByOwnedFiles')
+        .mockResolvedValue([]);
+
+      await thumbnailUseCases.getThumbnailsByFileUuids(userMocked, [
+        fileUuid,
+        otherFileUuid,
+        fileUuid,
+      ]);
+
+      expect(thumbnailRepository.findLatestByOwnedFiles).toHaveBeenCalledWith(
+        userMocked.id,
+        [fileUuid, otherFileUuid],
+      );
+    });
+
+    it('When no thumbnails are found, then nothing is returned', async () => {
+      jest
+        .spyOn(thumbnailRepository, 'findLatestByOwnedFiles')
+        .mockResolvedValue([]);
+
+      const result = await thumbnailUseCases.getThumbnailsByFileUuids(
+        userMocked,
+        [fileUuid],
+      );
+
+      expect(result).toEqual([]);
     });
   });
 
