@@ -12,6 +12,14 @@ import {
 } from 'class-validator';
 import { SortOrder } from '../order.type';
 
+const PLAIN_NAME_MAX_LENGTH = 650;
+const MAX_ENCODED_LENGTH_PER_CHARACTER = 8;
+const CURSOR_METADATA_MAX_LENGTH = 256;
+
+const CURSOR_MAX_LENGTH =
+  PLAIN_NAME_MAX_LENGTH * MAX_ENCODED_LENGTH_PER_CHARACTER +
+  CURSOR_METADATA_MAX_LENGTH;
+
 export class CursorPaginationDto {
   @ApiProperty({
     description: 'Sort direction',
@@ -29,7 +37,7 @@ export class CursorPaginationDto {
   })
   @IsOptional()
   @IsString()
-  @MaxLength(256)
+  @MaxLength(CURSOR_MAX_LENGTH)
   cursor?: string;
 
   @ApiProperty({
@@ -53,5 +61,6 @@ export class CursorPageTokenDto {
   order: SortOrder;
 
   @IsString()
+  @MaxLength(PLAIN_NAME_MAX_LENGTH)
   lastValue: string;
 }

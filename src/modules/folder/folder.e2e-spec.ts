@@ -203,6 +203,82 @@ describe('Folder module', () => {
     });
   });
 
+  describe('GET /folders/v2/content/:uuid - Cursor pagination with long names', () => {
+    const PAGE_SIZE = 50;
+    const FILENAME_MAX_LENGTH = 255;
+
+    const longNames = Array.from({ length: PAGE_SIZE + 1 }, (_, index) =>
+      `${index} `.padEnd(FILENAME_MAX_LENGTH, 'x'),
+    );
+
+    const getPage = (items: 'files' | 'folders', cursor?: string) =>
+      makeRequest(
+        'get',
+        `/folders/v2/content/${testUser.rootFolder.uuid}/${items}`,
+      ).query({ limit: PAGE_SIZE, cursor });
+
+    it('When a page of files ends in a long name, then its cursor fetches the remaining files', async () => {
+      const files = await Promise.all(
+        longNames.map((plainName) =>
+          fileRepository.create(
+            newFile({
+              attributes: {
+                plainName,
+                folderId: testUser.rootFolder.id,
+                folderUuid: testUser.rootFolder.uuid,
+                userId: testUser.user.id,
+              },
+            }),
+          ),
+        ),
+      );
+
+      const firstPage = await getPage('files').expect(HttpStatus.OK);
+      const secondPage = await getPage(
+        'files',
+        firstPage.body.nextCursor,
+      ).expect(HttpStatus.OK);
+
+      const listedFiles = [...firstPage.body.files, ...secondPage.body.files];
+      expect(listedFiles.map(({ uuid }) => uuid)).toEqual(
+        files.map(({ uuid }) => uuid),
+      );
+      expect(secondPage.body.nextCursor).toBeNull();
+    });
+
+    it('When a page of folders ends in a long name, then its cursor fetches the remaining folders', async () => {
+      const folders = await Promise.all(
+        longNames.map((plainName) =>
+          folderRepository.createWithAttributes(
+            newFolder({
+              attributes: {
+                plainName,
+                parentId: testUser.rootFolder.id,
+                parentUuid: testUser.rootFolder.uuid,
+                userId: testUser.user.id,
+              },
+            }),
+          ),
+        ),
+      );
+
+      const firstPage = await getPage('folders').expect(HttpStatus.OK);
+      const secondPage = await getPage(
+        'folders',
+        firstPage.body.nextCursor,
+      ).expect(HttpStatus.OK);
+
+      const listedFolders = [
+        ...firstPage.body.folders,
+        ...secondPage.body.folders,
+      ];
+      expect(listedFolders.map(({ uuid }) => uuid)).toEqual(
+        folders.map(({ uuid }) => uuid),
+      );
+      expect(secondPage.body.nextCursor).toBeNull();
+    });
+  });
+
   describe('v1 content by name: ad hoc page lookup matches offset pagination', () => {
     describe('Files', () => {
       let where: Partial<Record<keyof File, any>>;
