@@ -401,10 +401,11 @@ export class BridgeService {
           'Content-Type': 'application/json',
           ...this.clientHeader(),
         },
+        maxRedirects: 0,
       };
 
       const response = await this.httpClient.get(
-        `${bridgeApiUrl}/deactivations/${token}`,
+        `${bridgeApiUrl}/deactivations/${encodeURIComponent(token)}`,
         params,
       );
 

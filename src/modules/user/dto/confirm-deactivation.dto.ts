@@ -1,5 +1,5 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsNotEmpty, IsString, Matches } from 'class-validator';
 
 export class ConfirmAccountDeactivationDto {
   @ApiProperty({
@@ -8,5 +8,6 @@ export class ConfirmAccountDeactivationDto {
   })
   @IsNotEmpty()
   @IsString()
+  @Matches(/^[a-f0-9]{512}$/, { message: 'Invalid token' })
   token: string;
 }

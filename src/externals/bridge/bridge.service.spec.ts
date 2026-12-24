@@ -178,6 +178,21 @@ describe('Bridge Service', () => {
       );
     });
 
+    it('When the token has special characters, then it is escaped and redirects are not followed', async () => {
+      const specialToken = 'a/b?c=d#e';
+      jest.spyOn(configService, 'get').mockReturnValue(testBridgeApiUrl);
+      jest
+        .spyOn(httpClient, 'get')
+        .mockResolvedValueOnce({ data: { email } } as AxiosResponse);
+
+      await service.confirmDeactivation(specialToken);
+
+      expect(httpClient.get).toHaveBeenCalledWith(
+        `${testBridgeApiUrl}/deactivations/${encodeURIComponent(specialToken)}`,
+        expect.objectContaining({ maxRedirects: 0 }),
+      );
+    });
+
     it('When confirming the deactivation fails, then the error raised does not include the deactivation link', async () => {
       const bridgeError = Object.assign(
         new Error('Request failed with status code 500'),
