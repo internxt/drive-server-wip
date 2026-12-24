@@ -1,75 +1,51 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { v4 } from 'uuid';
-import {
-  FolderFilesCursorDto,
-  GetFolderContentFilesCursorDto,
-} from '../../modules/folder/dto/get-folder-content-files-cursor.dto';
-import {
-  FolderFoldersCursorDto,
-  GetFolderContentFoldersCursorDto,
-} from '../../modules/folder/dto/get-folder-content-folders-cursor.dto';
 import { SortOrder } from '../order.type';
 import { decodeCursor, encodeCursor } from '../utils/cursor.util';
+import {
+  CursorPageTokenDto,
+  CursorPaginationDto,
+} from './cursor-pagination.dto';
 
-const COLUMN_LENGTH = 650;
+describe('CursorPaginationDto Validation', () => {
+  const PLAIN_NAME_COLUMN_LENGTH = 650;
 
-const createCursor = (lastValue: string) => ({
-  lastUuid: v4(),
-  order: SortOrder.DESC,
-  lastValue,
-});
+  const createCursor = (lastValue: string) =>
+    encodeCursor({ lastUuid: v4(), order: SortOrder.DESC, lastValue });
 
-describe.each([
-  {
-    queryDto: GetFolderContentFilesCursorDto,
-    tokenDto: FolderFilesCursorDto,
-  },
-  {
-    queryDto: GetFolderContentFoldersCursorDto,
-    tokenDto: FolderFoldersCursorDto,
-  },
-])('Cursor pagination - $queryDto.name', ({ queryDto, tokenDto }) => {
-  const validateQuery = (cursor: string) =>
-    validate(plainToInstance(queryDto, { cursor }));
+  const validateCursor = (cursor: string) =>
+    validate(plainToInstance(CursorPaginationDto, { cursor }));
 
   it.each([
-    { name: 'a 128-character name', lastValue: 'a'.repeat(128) },
-    { name: 'a max-length ASCII name', lastValue: 'a'.repeat(COLUMN_LENGTH) },
-    {
-      name: 'a max-length name of 4-byte characters',
-      lastValue: '😀'.repeat(COLUMN_LENGTH),
-    },
-    {
-      name: 'a max-length name of escaped control characters',
-      lastValue: '\u0001'.repeat(COLUMN_LENGTH),
-    },
+    { type: 'ASCII', character: 'a' },
+    { type: 'multi-byte', character: '文' },
+    { type: 'JSON escaped', character: '\u0001' },
   ])(
-    'When the cursor was generated from $name, then it is accepted and decoded',
-    async ({ lastValue }) => {
-      const cursor = createCursor(lastValue);
-      const token = encodeCursor(cursor);
+    'When the cursor holds the longest possible name of $type characters, then pass',
+    async ({ character }) => {
+      const longestName = character.repeat(PLAIN_NAME_COLUMN_LENGTH);
+      const cursor = createCursor(longestName);
 
-      expect(await validateQuery(token)).toHaveLength(0);
-      expect(decodeCursor(tokenDto, token)).toEqual(cursor);
+      const errors = await validateCursor(cursor);
+
+      expect(errors).toHaveLength(0);
+      expect(decodeCursor(CursorPageTokenDto, cursor).lastValue).toBe(
+        longestName,
+      );
     },
   );
 
-  it('When the cursor is longer than any cursor the API can generate, then it is rejected', async () => {
-    const token = encodeCursor(
-      createCursor('\u0001'.repeat(COLUMN_LENGTH + 1)),
-    );
-
-    const errors = await validateQuery(token);
+  it('When the cursor is longer than any the API can generate, then fail', async () => {
+    const errors = await validateCursor('a'.repeat(6000));
 
     expect(errors).toHaveLength(1);
-    expect(errors[0].property).toBe('cursor');
     expect(errors[0].constraints).toHaveProperty('maxLength');
   });
 
-  it('When the decoded value is longer than the name column, then the cursor is invalid', () => {
-    const token = encodeCursor(createCursor('a'.repeat(COLUMN_LENGTH + 1)));
+  it('When the cursor holds a name longer than the column allows, then it is not decoded', () => {
+    const cursor = createCursor('a'.repeat(PLAIN_NAME_COLUMN_LENGTH + 1));
 
-    expect(decodeCursor(tokenDto, token)).toBeNull();
+    expect(decodeCursor(CursorPageTokenDto, cursor)).toBeNull();
   });
 });

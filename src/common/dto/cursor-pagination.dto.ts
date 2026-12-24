@@ -11,15 +11,14 @@ import {
   Min,
 } from 'class-validator';
 import { SortOrder } from '../order.type';
-import { encodeCursor } from '../utils/cursor.util';
 
 const PLAIN_NAME_MAX_LENGTH = 650;
+const MAX_ENCODED_LENGTH_PER_CHARACTER = 8;
+const CURSOR_METADATA_MAX_LENGTH = 256;
 
-const CURSOR_MAX_LENGTH = encodeCursor<CursorPageTokenDto>({
-  lastUuid: '00000000-0000-0000-0000-000000000000',
-  order: SortOrder.DESC,
-  lastValue: '\u0001'.repeat(PLAIN_NAME_MAX_LENGTH),
-}).length;
+const CURSOR_MAX_LENGTH =
+  PLAIN_NAME_MAX_LENGTH * MAX_ENCODED_LENGTH_PER_CHARACTER +
+  CURSOR_METADATA_MAX_LENGTH;
 
 export class CursorPaginationDto {
   @ApiProperty({
