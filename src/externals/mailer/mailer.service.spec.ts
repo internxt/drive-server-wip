@@ -19,6 +19,8 @@ describe('MailerService', () => {
     'mailer.sandbox': false,
     'mailer.templates.accountSetup': 'account-setup-template-id',
     'mailer.templates.outdatedClient': 'outdated-client-template-id',
+    'mailer.templates.tfaEnabled': 'tfa-enabled-template-id',
+    'mailer.templates.tfaDisabled': 'tfa-disabled-template-id',
   };
 
   beforeEach(async () => {
@@ -37,6 +39,30 @@ describe('MailerService', () => {
       .compile();
 
     mailerService = module.get(MailerService);
+  });
+
+  describe('Two-factor authentication emails', () => {
+    it('When 2FA is enabled, then it sends the 2FA enabled template to the user', async () => {
+      await mailerService.sendTwoFactorAuthEnabledEmail('user@internxt.com');
+
+      expect(sendgrid.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'user@internxt.com',
+          template_id: 'tfa-enabled-template-id',
+        }),
+      );
+    });
+
+    it('When 2FA is disabled, then it sends the 2FA disabled template to the user', async () => {
+      await mailerService.sendTwoFactorAuthDisabledEmail('user@internxt.com');
+
+      expect(sendgrid.send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          to: 'user@internxt.com',
+          template_id: 'tfa-disabled-template-id',
+        }),
+      );
+    });
   });
 
   describe('Account setup email', () => {
