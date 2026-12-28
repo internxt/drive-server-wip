@@ -1131,7 +1131,7 @@ describe('File module', () => {
             bucketId: ownThumbnail.bucketId,
             bucketFile: ownThumbnail.bucketFile,
             type: 'png',
-            size: '100',
+            size: 100,
           },
         ],
       });
@@ -1158,7 +1158,7 @@ describe('File module', () => {
           expect.objectContaining({
             fileUuid: file.uuid,
             bucketFile: lastUpdatedThumbnail.bucketFile,
-            size: '200',
+            size: 200,
           }),
           expect.objectContaining({
             fileUuid: anotherFile.uuid,

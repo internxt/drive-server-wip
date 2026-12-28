@@ -92,7 +92,7 @@ export class ThumbnailUseCases {
       bucketId,
       bucketFile,
       type,
-      size,
+      size: Number(size),
     }));
   }
 
