@@ -206,8 +206,8 @@ export class AuthController {
       throw new ConflictException('User has already 2FA');
     }
     const { secret, qrCode } =
-      await this.twoFactorAuthService.issuePendingSecret(user.uuid);
-    return { code: secret, qr: qrCode };
+      await this.twoFactorAuthService.generateTwoFactorAuthSecret();
+    return { code: secret.base32, qr: qrCode };
   }
 
   @Put('/tfa')
@@ -228,11 +228,13 @@ export class AuthController {
       throw new ConflictException('User has already 2FA');
     }
 
-    await this.twoFactorAuthService.enableTwoFactorAuth(
-      user,
+    this.twoFactorAuthService.validateTwoFactorAuthCode(
+      updateTfaDto.key,
       updateTfaDto.code,
-      updateTfaDto.pass,
     );
+    await this.userUseCases.updateByUuid(user.uuid, {
+      secret_2FA: updateTfaDto.key,
+    });
 
     return { message: 'ok' };
   }
@@ -269,11 +271,14 @@ export class AuthController {
     }
 
     if (deleteTfaDto.pass) {
-      this.twoFactorAuthService.assertPasswordMatches(user, deleteTfaDto.pass);
+      const decryptedPass = this.cryptoService.decryptText(deleteTfaDto.pass);
+
+      if (user.password.toString() !== decryptedPass) {
+        throw new BadRequestException('Invalid password');
+      }
     }
 
-    await this.twoFactorAuthService.disableTwoFactorAuth(user);
-
+    await this.userUseCases.updateByUuid(user.uuid, { secret_2FA: null });
     return { message: 'ok' };
   }
 

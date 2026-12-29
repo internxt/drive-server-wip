@@ -84,12 +84,6 @@ import { AppSumoUseCase } from '../app-sumo/app-sumo.usecase';
 import { BackupUseCase } from '../backups/backup.usecase';
 import { convertSizeToBytes } from '../../lib/convert-size-to-bytes';
 import { CacheManagerService } from '../cache-manager/cache-manager.service';
-import { AuditLogService } from '../../common/audit-logs/audit-log.service';
-import {
-  AuditAction,
-  AuditEntityType,
-  AuditPerformerType,
-} from '../../common/audit-logs/audit-logs.attributes';
 import { MailService } from '../../externals/mail/mail.service';
 import { type SharingInvite } from '../sharing/sharing.domain';
 import { AsymmetricEncryptionService } from '../../externals/asymmetric-encryption/asymmetric-encryption.service';
@@ -189,7 +183,6 @@ export class UserUseCases {
     private readonly cacheManager: CacheManagerService,
     private readonly asymmetricEncryptionService: AsymmetricEncryptionService,
     private readonly mailService: MailService,
-    private readonly auditLogService: AuditLogService,
   ) {}
 
   async getCachedAvatar(user: User): Promise<string | null> {
@@ -1183,9 +1176,14 @@ export class UserUseCases {
   ): Promise<void> {
     const { mnemonic, password, salt } = newCredentials;
 
-    const user = await this.userRepository.findByUuid(userUuid);
+    await this.userRepository.updateByUuid(userUuid, {
+      mnemonic,
+      password: this.cryptoService.decryptText(password),
+      hKey: this.cryptoService.decryptText(salt),
+      lastPasswordChangedAt: new Date(),
+    });
 
-    await this.saveRecoveredCredentials(user, { mnemonic, password, salt });
+    const user = await this.userRepository.findByUuid(userUuid);
 
     if (withReset) {
       await this.resetUser(user, {
@@ -1235,7 +1233,12 @@ export class UserUseCases {
         deleteBackups: true,
       });
 
-      await this.saveRecoveredCredentials(user, { mnemonic, password, salt });
+      await this.userRepository.updateByUuid(userUuid, {
+        mnemonic,
+        password: this.cryptoService.decryptText(password),
+        hKey: this.cryptoService.decryptText(salt),
+        lastPasswordChangedAt: new Date(),
+      });
 
       return;
     }
@@ -1273,30 +1276,11 @@ export class UserUseCases {
       );
     }
 
-    await this.saveRecoveredCredentials(user, { mnemonic, password, salt });
-  }
-
-  private async saveRecoveredCredentials(
-    user: User,
-    credentials: { mnemonic: string; password: string; salt: string },
-  ): Promise<void> {
-    if (user.secret_2FA) {
-      await this.auditLogService.log({
-        entityType: AuditEntityType.User,
-        entityId: user.uuid,
-        action: AuditAction.TfaDisabled,
-        performerType: AuditPerformerType.User,
-        performerId: user.uuid,
-        metadata: { reason: 'account-recovery' },
-      });
-    }
-
-    await this.userRepository.updateByUuid(user.uuid, {
-      mnemonic: credentials.mnemonic,
-      password: this.cryptoService.decryptText(credentials.password),
-      hKey: this.cryptoService.decryptText(credentials.salt),
+    await this.userRepository.updateByUuid(userUuid, {
+      mnemonic,
+      password: this.cryptoService.decryptText(password),
+      hKey: this.cryptoService.decryptText(salt),
       lastPasswordChangedAt: new Date(),
-      secret_2FA: null,
     });
   }
 
@@ -1349,7 +1333,12 @@ export class UserUseCases {
       );
     }
 
-    await this.saveRecoveredCredentials(user, { mnemonic, password, salt });
+    await this.userRepository.updateByUuid(userUuid, {
+      mnemonic,
+      password: this.cryptoService.decryptText(password),
+      hKey: this.cryptoService.decryptText(salt),
+      lastPasswordChangedAt: new Date(),
+    });
 
     //  New keys were created, so we need to delete invitations made with the old keys
     await Promise.all([
