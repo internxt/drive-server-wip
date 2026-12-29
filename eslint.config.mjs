@@ -1,6 +1,7 @@
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
 import eslintConfigInternxt from '@internxt/eslint-config-internxt';
+import allowedRedisCommands from './eslint-rules/allowed-redis-commands.mjs';
 
 export default defineConfig(
   {
@@ -37,6 +38,16 @@ export default defineConfig(
       ],
       'max-len': 'off',
       'no-console': 'off',
+    },
+  },
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['**/*.spec.ts', '**/*.e2e-spec.ts'],
+    plugins: {
+      local: { rules: { 'allowed-redis-commands': allowedRedisCommands } },
+    },
+    rules: {
+      'local/allowed-redis-commands': 'error',
     },
   },
 );
