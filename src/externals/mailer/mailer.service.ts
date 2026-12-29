@@ -244,6 +244,22 @@ export class MailerService {
     );
   }
 
+  async sendTwoFactorAuthEnabledEmail(email: User['email']): Promise<void> {
+    await this.send(
+      email,
+      this.configService.get('mailer.templates.tfaEnabled'),
+      { email },
+    );
+  }
+
+  async sendTwoFactorAuthDisabledEmail(email: User['email']): Promise<void> {
+    await this.send(
+      email,
+      this.configService.get('mailer.templates.tfaDisabled'),
+      { email },
+    );
+  }
+
   async sendVerifyAccountEmail(email: User['email'], url: string) {
     const context = {
       verification_url: url,
