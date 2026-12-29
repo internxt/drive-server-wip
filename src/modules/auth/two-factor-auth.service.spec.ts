@@ -23,33 +23,18 @@ describe('TwoFactorAuthService', () => {
   let userUseCases: DeepMocked<UserUseCases>;
   let mailerService: DeepMocked<MailerService>;
   let cryptoService: DeepMocked<CryptoService>;
-  let multi: {
-    lPush: jest.Mock;
-    lTrim: jest.Mock;
-    pExpire: jest.Mock;
-    exec: jest.Mock;
-  };
   let redisClient: {
-    multi: jest.Mock;
-    lRange: jest.Mock;
+    get: jest.Mock;
+    set: jest.Mock;
     del: jest.Mock;
   };
   const userUuid = v4();
   const pendingKey = `tfa:pending-secrets:${userUuid}`;
 
   beforeEach(async () => {
-    multi = {
-      lPush: jest.fn(),
-      lTrim: jest.fn(),
-      pExpire: jest.fn(),
-      exec: jest.fn().mockResolvedValue([]),
-    };
-    multi.lPush.mockReturnValue(multi);
-    multi.lTrim.mockReturnValue(multi);
-    multi.pExpire.mockReturnValue(multi);
     redisClient = {
-      multi: jest.fn().mockReturnValue(multi),
-      lRange: jest.fn(),
+      get: jest.fn().mockResolvedValue(null),
+      set: jest.fn().mockResolvedValue('OK'),
       del: jest.fn(),
     };
     redisService = createMock<RedisService>();
@@ -83,17 +68,37 @@ describe('TwoFactorAuthService', () => {
       expect(qrcode.toDataURL).toHaveBeenCalledWith(
         `otpauth://totp/Internxt?secret=${result.secret}`,
       );
-      expect(multi.lPush).toHaveBeenCalledWith(pendingKey, result.secret);
-      expect(multi.lTrim).toHaveBeenCalledWith(
+      expect(redisClient.set).toHaveBeenCalledWith(
         pendingKey,
-        0,
-        TwoFactorAuthService.MAX_PENDING_SECRETS - 1,
+        JSON.stringify([result.secret]),
+        {
+          expiration: {
+            type: 'PX',
+            value: TwoFactorAuthService.PENDING_SECRETS_TTL_MS,
+          },
+        },
       );
-      expect(multi.pExpire).toHaveBeenCalledWith(
+    });
+
+    it('When the maximum of recent secrets is reached, then it should add the new one and drop the oldest', async () => {
+      (qrcode.toDataURL as jest.Mock).mockResolvedValueOnce('qr');
+      redisClient.get.mockResolvedValueOnce(
+        JSON.stringify(['NEWEST', 'MIDDLE', 'OLDEST']),
+      );
+
+      const { secret } = await service.issuePendingSecret(userUuid);
+
+      expect(redisClient.get).toHaveBeenCalledWith(pendingKey);
+      expect(redisClient.set).toHaveBeenCalledWith(
         pendingKey,
-        TwoFactorAuthService.PENDING_SECRETS_TTL_MS,
+        JSON.stringify([secret, 'NEWEST', 'MIDDLE']),
+        {
+          expiration: {
+            type: 'PX',
+            value: TwoFactorAuthService.PENDING_SECRETS_TTL_MS,
+          },
+        },
       );
-      expect(multi.exec).toHaveBeenCalled();
     });
 
     it('When it is called twice, then it should return a different secret each time', async () => {
@@ -113,7 +118,7 @@ describe('TwoFactorAuthService', () => {
           'An error occurred while trying to generate two-factor authentication.',
         ),
       );
-      expect(redisClient.multi).not.toHaveBeenCalled();
+      expect(redisClient.set).not.toHaveBeenCalled();
     });
 
     it('When Redis is unavailable, then it should throw', async () => {
@@ -136,12 +141,12 @@ describe('TwoFactorAuthService', () => {
       const issued = speakeasy.generateSecret({ length: 10 }).base32;
       const other = speakeasy.generateSecret({ length: 10 }).base32;
       const code = speakeasy.totp({ secret: issued, encoding: 'base32' });
-      redisClient.lRange.mockResolvedValueOnce([other, issued]);
+      redisClient.get.mockResolvedValueOnce(JSON.stringify([other, issued]));
 
       await service.enableTwoFactorAuth(user, code);
 
       expect(cryptoService.decryptText).not.toHaveBeenCalled();
-      expect(redisClient.lRange).toHaveBeenCalledWith(userPendingKey, 0, -1);
+      expect(redisClient.get).toHaveBeenCalledWith(userPendingKey);
       expect(userUseCases.updateByUuid).toHaveBeenCalledWith(user.uuid, {
         secret_2FA: issued,
       });
@@ -157,14 +162,14 @@ describe('TwoFactorAuthService', () => {
       await expect(
         service.enableTwoFactorAuth(user, '123456', 'encrypted-pass'),
       ).rejects.toThrow(new BadRequestException('Invalid password'));
-      expect(redisClient.lRange).not.toHaveBeenCalled();
+      expect(redisClient.get).not.toHaveBeenCalled();
       expect(userUseCases.updateByUuid).not.toHaveBeenCalled();
     });
 
     it('When the password sent is right, then it should enable 2FA', async () => {
       const issued = speakeasy.generateSecret({ length: 10 }).base32;
       const code = speakeasy.totp({ secret: issued, encoding: 'base32' });
-      redisClient.lRange.mockResolvedValueOnce([issued]);
+      redisClient.get.mockResolvedValueOnce(JSON.stringify([issued]));
       cryptoService.decryptText.mockReturnValueOnce(user.password.toString());
 
       await service.enableTwoFactorAuth(user, code, 'encrypted-pass');
@@ -182,7 +187,7 @@ describe('TwoFactorAuthService', () => {
         secret: attackerSecret,
         encoding: 'base32',
       });
-      redisClient.lRange.mockResolvedValueOnce([issued]);
+      redisClient.get.mockResolvedValueOnce(JSON.stringify([issued]));
 
       await expect(service.enableTwoFactorAuth(user, code)).rejects.toThrow(
         new BadRequestException('Invalid 2FA code'),
@@ -195,7 +200,7 @@ describe('TwoFactorAuthService', () => {
     });
 
     it('When no secret was issued, then it should throw and not enable 2FA', async () => {
-      redisClient.lRange.mockResolvedValueOnce([]);
+      redisClient.get.mockResolvedValueOnce(null);
 
       await expect(service.enableTwoFactorAuth(user, '123456')).rejects.toThrow(
         new BadRequestException('Invalid 2FA code'),
@@ -206,7 +211,7 @@ describe('TwoFactorAuthService', () => {
     it('When the notification email fails, then it should still enable 2FA', async () => {
       const issued = speakeasy.generateSecret({ length: 10 }).base32;
       const code = speakeasy.totp({ secret: issued, encoding: 'base32' });
-      redisClient.lRange.mockResolvedValueOnce([issued]);
+      redisClient.get.mockResolvedValueOnce(JSON.stringify([issued]));
       mailerService.sendTwoFactorAuthEnabledEmail.mockRejectedValueOnce(
         new Error('sendgrid down'),
       );
@@ -222,7 +227,7 @@ describe('TwoFactorAuthService', () => {
     it('When clearing the issued secrets fails, then it should still enable 2FA and notify the user', async () => {
       const issued = speakeasy.generateSecret({ length: 10 }).base32;
       const code = speakeasy.totp({ secret: issued, encoding: 'base32' });
-      redisClient.lRange.mockResolvedValueOnce([issued]);
+      redisClient.get.mockResolvedValueOnce(JSON.stringify([issued]));
       redisClient.del.mockRejectedValueOnce(new Error('redis down'));
 
       await expect(

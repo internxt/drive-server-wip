@@ -90,14 +90,22 @@ export class TwoFactorAuthService {
     const secret = speakeasy.generateSecret({ length: 10 }).base32;
     const qrCode = await this.generateQrCode(secret);
 
+    const pendingSecrets = [
+      secret,
+      ...(await this.getPendingSecrets(userUuid)),
+    ].slice(0, TwoFactorAuthService.MAX_PENDING_SECRETS);
+
     const client = await this.redisService.getClient();
-    const key = this.getPendingSecretsKey(userUuid);
-    await client
-      .multi()
-      .lPush(key, secret)
-      .lTrim(key, 0, TwoFactorAuthService.MAX_PENDING_SECRETS - 1)
-      .pExpire(key, TwoFactorAuthService.PENDING_SECRETS_TTL_MS)
-      .exec();
+    await client.set(
+      this.getPendingSecretsKey(userUuid),
+      JSON.stringify(pendingSecrets),
+      {
+        expiration: {
+          type: 'PX',
+          value: TwoFactorAuthService.PENDING_SECRETS_TTL_MS,
+        },
+      },
+    );
 
     return { secret, qrCode };
   }
@@ -106,17 +114,19 @@ export class TwoFactorAuthService {
     userUuid: User['uuid'],
     code: string,
   ): Promise<string | null> {
-    const client = await this.redisService.getClient();
-    const secrets = (await client.lRange(
-      this.getPendingSecretsKey(userUuid),
-      0,
-      -1,
-    )) as string[];
+    const secrets = await this.getPendingSecrets(userUuid);
 
     return (
       secrets.find((secret) => this.isValidTwoFactorAuthCode(secret, code)) ??
       null
     );
+  }
+
+  private async getPendingSecrets(userUuid: User['uuid']): Promise<string[]> {
+    const client = await this.redisService.getClient();
+    const value = await client.get(this.getPendingSecretsKey(userUuid));
+
+    return value ? JSON.parse(value.toString()) : [];
   }
 
   private async clearPendingSecrets(userUuid: User['uuid']): Promise<void> {
