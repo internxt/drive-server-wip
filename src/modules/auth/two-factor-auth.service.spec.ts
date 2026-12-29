@@ -131,16 +131,21 @@ describe('TwoFactorAuthService', () => {
   describe('enableTwoFactorAuth', () => {
     const user = newUser({ attributes: { secret_2FA: null } });
     const userPendingKey = `tfa:pending-secrets:${user.uuid}`;
+    const encryptedPass = 'encrypted-pass';
 
-    it('When the code comes from an issued secret, then it should store that secret, notify the user and clear the issued secrets', async () => {
+    beforeEach(() => {
+      cryptoService.decryptText.mockReturnValue(user.password.toString());
+    });
+
+    it('When the password is right and the code comes from an issued secret, then it should store that secret, notify the user and clear the issued secrets', async () => {
       const issued = speakeasy.generateSecret({ length: 10 }).base32;
       const other = speakeasy.generateSecret({ length: 10 }).base32;
       const code = speakeasy.totp({ secret: issued, encoding: 'base32' });
       redisClient.lRange.mockResolvedValueOnce([other, issued]);
 
-      await service.enableTwoFactorAuth(user, code);
+      await service.enableTwoFactorAuth(user, code, encryptedPass);
 
-      expect(cryptoService.decryptText).not.toHaveBeenCalled();
+      expect(cryptoService.decryptText).toHaveBeenCalledWith(encryptedPass);
       expect(redisClient.lRange).toHaveBeenCalledWith(userPendingKey, 0, -1);
       expect(userUseCases.updateByUuid).toHaveBeenCalledWith(user.uuid, {
         secret_2FA: issued,
@@ -155,24 +160,10 @@ describe('TwoFactorAuthService', () => {
       cryptoService.decryptText.mockReturnValueOnce('wrong-hash');
 
       await expect(
-        service.enableTwoFactorAuth(user, '123456', 'encrypted-pass'),
+        service.enableTwoFactorAuth(user, '123456', encryptedPass),
       ).rejects.toThrow(new BadRequestException('Invalid password'));
       expect(redisClient.lRange).not.toHaveBeenCalled();
       expect(userUseCases.updateByUuid).not.toHaveBeenCalled();
-    });
-
-    it('When the password sent is right, then it should enable 2FA', async () => {
-      const issued = speakeasy.generateSecret({ length: 10 }).base32;
-      const code = speakeasy.totp({ secret: issued, encoding: 'base32' });
-      redisClient.lRange.mockResolvedValueOnce([issued]);
-      cryptoService.decryptText.mockReturnValueOnce(user.password.toString());
-
-      await service.enableTwoFactorAuth(user, code, 'encrypted-pass');
-
-      expect(cryptoService.decryptText).toHaveBeenCalledWith('encrypted-pass');
-      expect(userUseCases.updateByUuid).toHaveBeenCalledWith(user.uuid, {
-        secret_2FA: issued,
-      });
     });
 
     it('When the code comes from a secret the server did not issue, then it should throw and not enable 2FA', async () => {
@@ -184,9 +175,9 @@ describe('TwoFactorAuthService', () => {
       });
       redisClient.lRange.mockResolvedValueOnce([issued]);
 
-      await expect(service.enableTwoFactorAuth(user, code)).rejects.toThrow(
-        new BadRequestException('Invalid 2FA code'),
-      );
+      await expect(
+        service.enableTwoFactorAuth(user, code, encryptedPass),
+      ).rejects.toThrow(new BadRequestException('Invalid 2FA code'));
       expect(userUseCases.updateByUuid).not.toHaveBeenCalled();
       expect(
         mailerService.sendTwoFactorAuthEnabledEmail,
@@ -197,9 +188,9 @@ describe('TwoFactorAuthService', () => {
     it('When no secret was issued, then it should throw and not enable 2FA', async () => {
       redisClient.lRange.mockResolvedValueOnce([]);
 
-      await expect(service.enableTwoFactorAuth(user, '123456')).rejects.toThrow(
-        new BadRequestException('Invalid 2FA code'),
-      );
+      await expect(
+        service.enableTwoFactorAuth(user, '123456', encryptedPass),
+      ).rejects.toThrow(new BadRequestException('Invalid 2FA code'));
       expect(userUseCases.updateByUuid).not.toHaveBeenCalled();
     });
 
@@ -212,7 +203,7 @@ describe('TwoFactorAuthService', () => {
       );
 
       await expect(
-        service.enableTwoFactorAuth(user, code),
+        service.enableTwoFactorAuth(user, code, encryptedPass),
       ).resolves.toBeUndefined();
       expect(userUseCases.updateByUuid).toHaveBeenCalledWith(user.uuid, {
         secret_2FA: issued,
@@ -226,7 +217,7 @@ describe('TwoFactorAuthService', () => {
       redisClient.del.mockRejectedValueOnce(new Error('redis down'));
 
       await expect(
-        service.enableTwoFactorAuth(user, code),
+        service.enableTwoFactorAuth(user, code, encryptedPass),
       ).resolves.toBeUndefined();
       expect(mailerService.sendTwoFactorAuthEnabledEmail).toHaveBeenCalledWith(
         user.email,

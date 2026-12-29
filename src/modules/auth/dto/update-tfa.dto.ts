@@ -14,13 +14,10 @@ export class UpdateTfaDto {
 
   @ApiProperty({
     example: 'password_example',
-    description:
-      'Encrypted user password. Checked when sent; it will become required',
-    required: false,
+    description: 'Encrypted user password',
   })
-  @IsOptional()
   @IsNotEmpty()
-  pass?: string;
+  pass: string;
 
   @ApiProperty({
     example: '123456',

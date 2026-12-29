@@ -35,15 +35,12 @@ export class TwoFactorAuthService {
     }
   }
 
-  // The password stays optional until web and mobile send it on enrollment
   async enableTwoFactorAuth(
     user: User,
     code: string,
-    encryptedPassword?: string,
+    encryptedPassword: string,
   ): Promise<void> {
-    if (encryptedPassword) {
-      this.assertPasswordMatches(user, encryptedPassword);
-    }
+    this.assertPasswordMatches(user, encryptedPassword);
 
     const issuedSecret = await this.findIssuedSecretForCode(user.uuid, code);
 
