@@ -124,12 +124,15 @@ export class SequelizeFeatureLimitsRepository {
     return userOverriddenLimits.map((uol) => Limit.build(uol.limit));
   }
 
-  async upsertOverridenLimit(userId: string, limitId: string): Promise<void> {
-    await this.userOverriddenLimitModel.upsert({
-      id: undefined,
-      userId,
-      limitId,
+  async upsertOverriddenLimit(userId: string, limit: Limit): Promise<void> {
+    const limitsWithSameLabel = await this.limitModel.findAll({
+      attributes: ['id'],
+      where: { label: limit.label },
     });
+    await this.userOverriddenLimitModel.destroy({
+      where: { userId, limitId: limitsWithSameLabel.map(({ id }) => id) },
+    });
+    await this.userOverriddenLimitModel.create({ userId, limitId: limit.id });
   }
 
   async findLimitById(limitId: string): Promise<Limit | null> {

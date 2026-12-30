@@ -19,6 +19,7 @@ import { BridgeService } from '../../externals/bridge/bridge.service';
 import { MailerService } from '../../externals/mailer/mailer.service';
 import { PreCreatedUserModel } from '../user/pre-created-users.model';
 import { TierModel } from '../feature-limit/models/tier.model';
+import { LimitLabels } from '../feature-limit/limits.enum';
 
 describe('Gateway', () => {
   let app: NestExpressApplication;
@@ -213,6 +214,76 @@ describe('Gateway', () => {
 
       expect(response.status).toBe(HttpStatus.NOT_FOUND);
     });
+  });
+
+  describe('Limit overrides', () => {
+    it('When the same override is sent twice, then both succeed and the user keeps a single override', async () => {
+      const uuid = await registeredUserUuid();
+
+      const first = await gateway().overrideLimit(uuid, 'cli', 'true');
+      const second = await gateway().overrideLimit(uuid, 'cli', 'true');
+
+      expect([first.status, second.status]).toEqual([
+        HttpStatus.OK,
+        HttpStatus.OK,
+      ]);
+      expect(await overridesOf(uuid)).toEqual([
+        { label: LimitLabels.CliAccess, value: 'true' },
+      ]);
+    });
+
+    it('When an override is changed to another value, then only the new value remains', async () => {
+      const uuid = await registeredUserUuid();
+      await gateway().overrideLimit(uuid, 'cli', 'true').expect(HttpStatus.OK);
+
+      const response = await gateway().overrideLimit(uuid, 'cli', 'false');
+
+      expect(response.status).toBe(HttpStatus.OK);
+      expect(await overridesOf(uuid)).toEqual([
+        { label: LimitLabels.CliAccess, value: 'false' },
+      ]);
+    });
+
+    it('When the feature is not valid, then a bad request error is thrown', async () => {
+      const uuid = await registeredUserUuid();
+
+      const responses = [
+        await gateway().overrideLimit(uuid, 'constructor', 'true'),
+        await gateway().overrideLimit(uuid, 'unknown', 'true'),
+      ];
+
+      expect(responses.map(({ status }) => status)).toEqual([
+        HttpStatus.BAD_REQUEST,
+        HttpStatus.BAD_REQUEST,
+      ]);
+    });
+
+    it('When the user does not exist, then a not found error is thrown', async () => {
+      const unknownUuid = v4();
+
+      const response = await gateway().overrideLimit(
+        unknownUuid,
+        'cli',
+        'true',
+      );
+
+      expect(response.status).toBe(HttpStatus.NOT_FOUND);
+    });
+
+    async function registeredUserUuid(): Promise<string> {
+      const registered = await createTestUser(app);
+      registeredUsers.push(registered);
+
+      return registered.user.uuid;
+    }
+
+    async function overridesOf(uuid: string) {
+      const { body } = await gateway()
+        .getLimitOverrides(uuid)
+        .expect(HttpStatus.OK);
+
+      return body.map(({ label, value }) => ({ label, value }));
+    }
   });
 
   it('When the request has no gateway token, then every route throws an unauthorized error', async () => {

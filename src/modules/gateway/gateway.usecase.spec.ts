@@ -1163,6 +1163,14 @@ describe('GatewayUseCases', () => {
       ).rejects.toThrow(BadRequestException);
     });
 
+    it('When feature name is an inherited object property, then it should throw', async () => {
+      jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(user);
+
+      await expect(
+        service.overrideLimitForUser(user.uuid, 'constructor', 'true'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
     it('When limit is not found for label and value combination, then it should throw', async () => {
       jest.spyOn(userRepository, 'findByUuid').mockResolvedValue(user);
       jest
@@ -1179,7 +1187,7 @@ describe('GatewayUseCases', () => {
       jest
         .spyOn(limitsRepository, 'findLimitByLabelAndValue')
         .mockResolvedValue(cliLimit);
-      jest.spyOn(limitsRepository, 'upsertOverridenLimit');
+      jest.spyOn(limitsRepository, 'upsertOverriddenLimit');
 
       await expect(
         service.overrideLimitForUser(user.uuid, 'cli', 'true'),
@@ -1190,9 +1198,9 @@ describe('GatewayUseCases', () => {
         LimitLabels.CliAccess,
         'true',
       );
-      expect(limitsRepository.upsertOverridenLimit).toHaveBeenCalledWith(
+      expect(limitsRepository.upsertOverriddenLimit).toHaveBeenCalledWith(
         user.uuid,
-        cliLimit.id,
+        cliLimit,
       );
     });
   });
