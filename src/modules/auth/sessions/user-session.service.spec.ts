@@ -23,17 +23,18 @@ describe('UserSessionService', () => {
   });
 
   describe('createSession', () => {
-    it('When a session is created, then the new session is returned', async () => {
+    it('When a session is created, then its id is returned', async () => {
       const session = newUserSession();
       jest
         .spyOn(userSessionRepository, 'create')
-        .mockResolvedValueOnce(session);
+        .mockResolvedValueOnce(session.id);
 
       const result = await userSessionService.createSession(session.userUuid);
 
-      expect(result).toBe(session);
+      expect(result).toBe(session.id);
       expect(userSessionRepository.create).toHaveBeenCalledWith(
         session.userUuid,
+        undefined,
       );
     });
 
@@ -41,13 +42,70 @@ describe('UserSessionService', () => {
       const session = newUserSession();
       jest
         .spyOn(userSessionRepository, 'create')
-        .mockResolvedValueOnce(session);
+        .mockResolvedValueOnce(session.id);
 
       await userSessionService.createSession(session.userUuid);
 
       expect(
         userSessionRepository.deleteAllExceptLastRefreshed,
       ).toHaveBeenCalledWith(session.userUuid, MAX_SESSIONS_PER_USER);
+    });
+  });
+
+  describe('refreshOrCreateSession', () => {
+    it('When the session exists, then it is refreshed and kept', async () => {
+      const session = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'updateLastRefreshedAt')
+        .mockResolvedValueOnce(true);
+
+      const result = await userSessionService.refreshOrCreateSession(
+        session.userUuid,
+        session.id,
+      );
+
+      expect(result).toBe(session.id);
+      expect(userSessionRepository.updateLastRefreshedAt).toHaveBeenCalledWith(
+        session.id,
+      );
+      expect(userSessionRepository.create).not.toHaveBeenCalled();
+    });
+
+    it('When the session of the token is not stored, then it is created with the same id', async () => {
+      const session = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'updateLastRefreshedAt')
+        .mockResolvedValueOnce(false);
+      jest
+        .spyOn(userSessionRepository, 'create')
+        .mockResolvedValueOnce(session.id);
+
+      const result = await userSessionService.refreshOrCreateSession(
+        session.userUuid,
+        session.id,
+      );
+
+      expect(result).toBe(session.id);
+      expect(userSessionRepository.create).toHaveBeenCalledWith(
+        session.userUuid,
+        session.id,
+      );
+    });
+
+    it('When there is no session yet, then a new session is created', async () => {
+      const newSession = newUserSession();
+      jest
+        .spyOn(userSessionRepository, 'create')
+        .mockResolvedValueOnce(newSession.id);
+
+      const result = await userSessionService.refreshOrCreateSession(
+        newSession.userUuid,
+      );
+
+      expect(result).toBe(newSession.id);
+      expect(
+        userSessionRepository.updateLastRefreshedAt,
+      ).not.toHaveBeenCalled();
     });
   });
 });

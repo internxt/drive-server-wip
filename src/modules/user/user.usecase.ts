@@ -12,7 +12,7 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { v4, v7, validate } from 'uuid';
+import { v4, validate } from 'uuid';
 import { generateMnemonic } from 'bip39';
 import * as speakeasy from 'speakeasy';
 import crypto from 'crypto';
@@ -76,6 +76,7 @@ import { SequelizeWorkspaceRepository } from '../workspaces/repositories/workspa
 import { type UserNotificationTokens } from './user-notification-tokens.domain';
 import { type RegisterNotificationTokenDto } from './dto/register-notification-token.dto';
 import { type LoginAccessDto } from '../auth/dto/login-access.dto';
+import { UserSessionService } from '../auth/sessions/user-session.service';
 import { type UpdateProfileDto } from './dto/update-profile.dto';
 import { isUUID } from 'class-validator';
 import { KeyServerUseCases } from '../keyserver/key-server.usecase';
@@ -183,6 +184,7 @@ export class UserUseCases {
     private readonly cacheManager: CacheManagerService,
     private readonly asymmetricEncryptionService: AsymmetricEncryptionService,
     private readonly mailService: MailService,
+    private readonly userSessionService: UserSessionService,
   ) {}
 
   async getCachedAvatar(user: User): Promise<string | null> {
@@ -1008,7 +1010,10 @@ export class UserUseCases {
     }: AuthTokensOptions = {},
   ): Promise<{ token: string; newToken: string }> {
     const jti = v4();
-    const sid = sessionId ?? v7();
+    const sid = await this.userSessionService.refreshOrCreateSession(
+      user.uuid,
+      sessionId,
+    );
 
     const availableWorkspaces =
       await this.workspaceRepository.findUserAvailableWorkspaces(user.uuid);
